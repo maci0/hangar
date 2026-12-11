@@ -1,4 +1,9 @@
-# Hangar
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="Hangar" width="350">
+  </picture>
+</h1>
 
 Hangar's original code is licensed under the GNU General Public License,
 version 3 or (at your option) any later version: **GPL-3.0-or-later**.
