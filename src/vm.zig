@@ -45,17 +45,17 @@ pub const DiskFormat = enum(u8) {
     vdi = 3,
 
     /// Number of variants: comptime-derived, always in sync.
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     /// Convert to a combobox / serialisation index.
     pub fn toIndex(self: DiskFormat) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `DiskFormat`.  Out-of-range defaults to `.qcow2`.
     pub fn fromIndex(i: usize) DiskFormat {
         if (i >= count) return .qcow2;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU-compatible format string (e.g. passed to `-drive format=`).
@@ -80,8 +80,7 @@ pub const DiskFormat = enum(u8) {
 
     /// Parse a DiskFormat from its toStr representation.
     pub fn fromStr(s: []const u8) DiskFormat {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: DiskFormat = @enumFromInt(f.value);
+        inline for (std.meta.tags(DiskFormat)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .qcow2;
@@ -90,7 +89,7 @@ pub const DiskFormat = enum(u8) {
     /// Detect disk format from a file extension (case-insensitive).
     /// "img" maps to raw; unrecognized extensions default to qcow2.
     pub fn fromExtension(path: []const u8) DiskFormat {
-        const dot = std.mem.lastIndexOfScalar(u8, path, '.');
+        const dot = std.mem.findScalarLast(u8, path, '.');
         const ext = if (dot) |d| path[d + 1 ..] else "";
         if (std.ascii.eqlIgnoreCase(ext, "qcow2")) return .qcow2;
         if (std.ascii.eqlIgnoreCase(ext, "vmdk")) return .vmdk;
@@ -110,15 +109,15 @@ pub const DiskCache = enum(u8) {
     directsync = 3,
     unsafe = 4,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: DiskCache) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn fromIndex(i: usize) DiskCache {
         if (i >= count) return .writeback;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU `-drive cache=` value.
@@ -145,8 +144,7 @@ pub const DiskCache = enum(u8) {
 
     /// Parse a QEMU cache string (e.g. from JSON), case-insensitive.
     pub fn fromStr(s: []const u8) DiskCache {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: DiskCache = @enumFromInt(f.value);
+        inline for (std.meta.tags(DiskCache)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .writeback;
@@ -162,16 +160,16 @@ pub const NetworkMode = enum(u8) {
     gvproxy = 2,
     none = 3,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: NetworkMode) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `NetworkMode`.  Out-of-range defaults to `.user`.
     pub fn fromIndex(i: usize) NetworkMode {
         if (i >= count) return .user;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU netdev type string.
@@ -203,8 +201,7 @@ pub const NetworkMode = enum(u8) {
     /// silently attach a live NAT interface (the global default is `.user` for
     /// the primary NIC).
     pub fn fromStrOr(s: []const u8, default: NetworkMode) NetworkMode {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: NetworkMode = @enumFromInt(f.value);
+        inline for (std.meta.tags(NetworkMode)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return default;
@@ -224,10 +221,10 @@ pub const MAX_DISPLAYS: u32 = 16;
 /// A single virtual network adapter (persisted).
 pub const Nic = struct {
     mode: NetworkMode = .none,
-    mac_buf: [18]u8 = [_]u8{0} ** 18,
+    mac_buf: [18]u8 = @splat(0),
     mac_len: u16 = 0,
     // Virtual-network binding (a VirtualNetwork name; empty = mode only).
-    vnet_buf: [48]u8 = [_]u8{0} ** 48,
+    vnet_buf: [48]u8 = @splat(0),
     vnet_len: u16 = 0,
 };
 
@@ -236,7 +233,7 @@ pub const MAX_EXTRA_DISKS: usize = 4;
 
 /// An extra disk image attached to a VM (persisted).
 pub const ExtraDisk = struct {
-    path_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    path_buf: [MAX_PATH + 1]u8 = @splat(0),
     path_len: u16 = 0,
     size_gb: u32 = 0,
     format: DiskFormat = .qcow2,
@@ -252,15 +249,15 @@ pub const DisplayResolution = enum(u8) {
     res_1280x800 = 3,
     res_1920x1080 = 4,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: DisplayResolution) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn fromIndex(i: usize) DisplayResolution {
         if (i >= count) return .auto;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the serialisation-friendly resolution string (e.g. "auto", "800x600").
@@ -309,8 +306,7 @@ pub const DisplayResolution = enum(u8) {
 
     /// Parse a DisplayResolution from its toStr representation.
     pub fn fromStr(s: []const u8) DisplayResolution {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: DisplayResolution = @enumFromInt(f.value);
+        inline for (std.meta.tags(DisplayResolution)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .auto;
@@ -327,17 +323,17 @@ pub const DisplayType = enum(u8) {
     vnc = 3,
     none = 4,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: DisplayType) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `DisplayType`.  Out-of-range defaults to `.vnc`
     ///, the web-usable default, never a host-native GTK window.
     pub fn fromIndex(i: usize) DisplayType {
         if (i >= count) return .vnc;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU `-display` argument value.
@@ -364,8 +360,7 @@ pub const DisplayType = enum(u8) {
 
     /// Parse a DisplayType from its toStr representation.
     pub fn fromStr(s: []const u8) DisplayType {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: DisplayType = @enumFromInt(f.value);
+        inline for (std.meta.tags(DisplayType)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         // Backward compatibility: old JSON files may have "spice" instead of "spice-app".
@@ -384,17 +379,17 @@ pub const VmStatus = enum(u8) {
     paused = 2,
     suspended = 3,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     /// Convert to a serialisation / iteration index.
     pub fn toIndex(self: VmStatus) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps an index to a `VmStatus`.  Out-of-range defaults to `.stopped`.
     pub fn fromIndex(i: usize) VmStatus {
         if (i >= count) return .stopped;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     pub fn toStr(self: VmStatus) [*:0]const u8 {
@@ -418,8 +413,7 @@ pub const VmStatus = enum(u8) {
 
     /// Parse a VmStatus from its toStr representation.
     pub fn fromStr(s: []const u8) VmStatus {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: VmStatus = @enumFromInt(f.value);
+        inline for (std.meta.tags(VmStatus)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .stopped;
@@ -437,22 +431,21 @@ pub const GuestOs = enum(u8) {
     macos = 3,
     other = 4,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: GuestOs) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `GuestOs`.  Out-of-range defaults to `.other`.
     pub fn fromIndex(i: usize) GuestOs {
         if (i >= count) return .other;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Parse a GuestOs from its toStr representation (case-insensitive exact match).
     pub fn fromStr(s: []const u8) GuestOs {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: GuestOs = @enumFromInt(f.value);
+        inline for (std.meta.tags(GuestOs)) |variant| {
             const str = std.mem.span(variant.toStr());
             if (std.ascii.eqlIgnoreCase(s, str)) return variant;
         }
@@ -491,16 +484,16 @@ pub const RtcBase = enum(u8) {
     utc = 0,
     localtime = 1,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: RtcBase) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Combobox index → RtcBase. Out-of-range defaults to `.utc`.
     pub fn fromIndex(i: usize) RtcBase {
         if (i >= count) return .utc;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// QEMU `-rtc base=` value.
@@ -520,8 +513,7 @@ pub const RtcBase = enum(u8) {
     }
 
     pub fn fromStr(s: []const u8) RtcBase {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: RtcBase = @enumFromInt(f.value);
+        inline for (std.meta.tags(RtcBase)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .utc;
@@ -534,16 +526,16 @@ pub const BootOrder = enum(u8) {
     cdrom_first = 1,
     network_first = 2,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: BootOrder) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `BootOrder`.  Out-of-range defaults to `.disk_first`.
     pub fn fromIndex(i: usize) BootOrder {
         if (i >= count) return .disk_first;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU `-boot order=` value.
@@ -566,8 +558,7 @@ pub const BootOrder = enum(u8) {
 
     /// Parse a BootOrder from its toStr representation.
     pub fn fromStr(s: []const u8) BootOrder {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: BootOrder = @enumFromInt(f.value);
+        inline for (std.meta.tags(BootOrder)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .disk_first;
@@ -606,15 +597,15 @@ pub const CpuModel = enum(u8) {
     Neoverse_V1 = 24,
     aarch64 = 25,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: CpuModel) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn fromIndex(i: usize) CpuModel {
         if (i >= count) return .host;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     pub fn toStr(self: CpuModel) [*:0]const u8 {
@@ -683,8 +674,7 @@ pub const CpuModel = enum(u8) {
     pub fn fromStr(s: []const u8) CpuModel {
         // Accept the legacy libvirt spelling from already-saved configs.
         if (std.ascii.eqlIgnoreCase(s, "host-passthrough")) return .host_passthrough;
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: CpuModel = @enumFromInt(f.value);
+        inline for (std.meta.tags(CpuModel)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .host;
@@ -699,16 +689,16 @@ pub const AudioDevice = enum(u8) {
     hda = 1,
     ac97 = 2,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: AudioDevice) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to an `AudioDevice`.  Out-of-range defaults to `.none`.
     pub fn fromIndex(i: usize) AudioDevice {
         if (i >= count) return .none;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU device model string.
@@ -731,8 +721,7 @@ pub const AudioDevice = enum(u8) {
 
     /// Parse an AudioDevice from its toStr representation.
     pub fn fromStr(s: []const u8) AudioDevice {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: AudioDevice = @enumFromInt(f.value);
+        inline for (std.meta.tags(AudioDevice)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .none;
@@ -746,16 +735,16 @@ pub const BootFirmware = enum(u8) {
     bios = 0,
     uefi = 1,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: BootFirmware) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `BootFirmware`.  Out-of-range defaults to `.bios`.
     pub fn fromIndex(i: usize) BootFirmware {
         if (i >= count) return .bios;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU firmware identifier.
@@ -775,8 +764,7 @@ pub const BootFirmware = enum(u8) {
     }
 
     pub fn fromStr(s: []const u8) BootFirmware {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: BootFirmware = @enumFromInt(f.value);
+        inline for (std.meta.tags(BootFirmware)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .bios;
@@ -789,15 +777,15 @@ pub const Theme = enum(u8) {
     light = 1,
     dark = 2,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: Theme) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn fromIndex(i: usize) Theme {
         if (i >= count) return .light; // default
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Persisted identifier.
@@ -819,8 +807,7 @@ pub const Theme = enum(u8) {
     }
 
     pub fn fromStr(s: []const u8) Theme {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: Theme = @enumFromInt(f.value);
+        inline for (std.meta.tags(Theme)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .light;
@@ -836,13 +823,13 @@ pub const GpuDevice = enum(u8) {
     qxl = 4,
     std_vga = 5,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
     pub fn toIndex(self: GpuDevice) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
     pub fn fromIndex(i: usize) GpuDevice {
         if (i >= count) return .virtio_vga_gl;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
     pub fn toStr(self: GpuDevice) [*:0]const u8 {
         return switch (self) {
@@ -865,8 +852,7 @@ pub const GpuDevice = enum(u8) {
         };
     }
     pub fn fromStr(s: []const u8) GpuDevice {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: GpuDevice = @enumFromInt(f.value);
+        inline for (std.meta.tags(GpuDevice)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .virtio_vga_gl;
@@ -889,16 +875,16 @@ pub const UsbPolicy = enum(u8) {
     usb2 = 1,
     usb3 = 2,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: UsbPolicy) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `UsbPolicy`.  Out-of-range defaults to `.usb2`.
     pub fn fromIndex(i: usize) UsbPolicy {
         if (i >= count) return .usb2;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Returns the QEMU controller identifier.
@@ -921,8 +907,7 @@ pub const UsbPolicy = enum(u8) {
 
     /// Parse a UsbPolicy from its toStr representation.
     pub fn fromStr(s: []const u8) UsbPolicy {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: UsbPolicy = @enumFromInt(f.value);
+        inline for (std.meta.tags(UsbPolicy)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .usb2;
@@ -938,15 +923,15 @@ pub const WatchdogAction = enum(u8) {
     poweroff = 2,
     pause = 3,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: WatchdogAction) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn fromIndex(i: usize) WatchdogAction {
         if (i >= count) return .none;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     pub fn toStr(self: WatchdogAction) [*:0]const u8 {
@@ -968,8 +953,7 @@ pub const WatchdogAction = enum(u8) {
     }
 
     pub fn fromStr(s: []const u8) WatchdogAction {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: WatchdogAction = @enumFromInt(f.value);
+        inline for (std.meta.tags(WatchdogAction)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .none;
@@ -988,15 +972,15 @@ pub const VmAccel = enum(u8) {
     hvf = 3,
     whpx = 4,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: VmAccel) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn fromIndex(i: usize) VmAccel {
         if (i >= count) return .auto;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     pub fn toStr(self: VmAccel) [*:0]const u8 {
@@ -1021,8 +1005,7 @@ pub const VmAccel = enum(u8) {
 
     /// Parse a VmAccel from its toStr representation (case-insensitive).
     pub fn fromStr(s: []const u8) VmAccel {
-        inline for (@typeInfo(@This()).@"enum".fields) |f| {
-            const variant: VmAccel = @enumFromInt(f.value);
+        inline for (std.meta.tags(VmAccel)) |variant| {
             if (std.ascii.eqlIgnoreCase(s, std.mem.span(variant.toStr()))) return variant;
         }
         return .auto;
@@ -1030,7 +1013,7 @@ pub const VmAccel = enum(u8) {
 
     /// Returns the platform-appropriate hardware accelerator for the current OS.
     pub fn platformDefault() VmAccel {
-        return switch (builtin.os.tag) {
+        return switch (builtin.target.os.tag) {
             .linux => .kvm,
             .macos => .hvf,
             .windows => .whpx,
@@ -1068,7 +1051,7 @@ pub const Prefs = struct {
     /// UI theme preference.
     theme: Theme = .light,
     /// Default directory for new VM disk images.
-    default_vm_dir_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    default_vm_dir_buf: [MAX_PATH + 1]u8 = @splat(0),
     default_vm_dir_len: u16 = 0,
     /// Default memory for new VMs (MB).
     default_memory_mb: u32 = 2048,
@@ -1107,30 +1090,30 @@ pub const Prefs = struct {
 /// is kept alongside config but should *not* be persisted.
 pub const VmConfig = struct {
     // ── Stable identity (immutable, survives rename/reorder) ──────
-    id_buf: [32]u8 = [_]u8{0} ** 32,
+    id_buf: [32]u8 = @splat(0),
     id_len: u16 = 0,
 
     // ── Name ──────────────────────────────────────────────────────
-    name_buf: [MAX_NAME + 1]u8 = [_]u8{0} ** (MAX_NAME + 1),
+    name_buf: [MAX_NAME + 1]u8 = @splat(0),
     name_len: u16 = 0,
 
     // ── Disk ──────────────────────────────────────────────────────
-    disk_path_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    disk_path_buf: [MAX_PATH + 1]u8 = @splat(0),
     disk_path_len: u16 = 0,
 
     // ── ISO / CD-ROM ─────────────────────────────────────────────
-    iso_path_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    iso_path_buf: [MAX_PATH + 1]u8 = @splat(0),
     iso_path_len: u16 = 0,
 
     // ── Network adapters (persisted) ──────────────────────────────
-    nics: [MAX_NICS]Nic = [_]Nic{.{ .mode = .user }} ++ [_]Nic{Nic{}} ** (MAX_NICS - 1),
+    nics: [MAX_NICS]Nic = [_]Nic{.{ .mode = .user }} ++ @as([MAX_NICS - 1]Nic, @splat(.{})),
 
     // ── Notes ────────────────────────────────────────────────────
-    notes_buf: [4096]u8 = [_]u8{0} ** 4096,
+    notes_buf: [4096]u8 = @splat(0),
     notes_len: u16 = 0,
 
     // ── Tags (free-form, comma-separated, for grouping/filtering) ──
-    tags_buf: [256]u8 = [_]u8{0} ** 256,
+    tags_buf: [256]u8 = @splat(0),
     tags_len: u16 = 0,
 
     // ── Experimental dbus-display video capture (docs/VIDEO-PIPELINE.md) ──
@@ -1138,23 +1121,23 @@ pub const VmConfig = struct {
     video_bitrate_kbps: u32 = 0, // 0 = auto (4000k)
 
     // ── Folder (inventory-tree path, e.g. "Production/Web"; empty = ungrouped) ──
-    folder_buf: [128]u8 = [_]u8{0} ** 128,
+    folder_buf: [128]u8 = @splat(0),
     folder_len: u16 = 0,
 
     // ── Primary NIC's virtual-network binding (a VirtualNetwork name; empty =
     //    none, the NIC connects by its raw mode only). Makes the VM↔vnet link
     //    explicit (topology, future per-vnet config). ──
-    vnet_buf: [64]u8 = [_]u8{0} ** 64,
+    vnet_buf: [64]u8 = @splat(0),
     vnet_len: u16 = 0,
 
     // ── cloud-init user-data (NoCloud). When non-empty, a seed ISO is built and
     //    attached so a cloud-init guest auto-configures on first boot. ──
-    cloud_init_buf: [MAX_CLOUD_INIT]u8 = [_]u8{0} ** MAX_CLOUD_INIT,
+    cloud_init_buf: [MAX_CLOUD_INIT]u8 = @splat(0),
     cloud_init_len: u16 = 0,
 
     // ── Port Forwarding ──────────────────────────────────────────
     // Format: "HOST:GUEST,HOST:GUEST" e.g., "8080:80,2222:22"
-    port_fwd_buf: [512]u8 = [_]u8{0} ** 512,
+    port_fwd_buf: [512]u8 = @splat(0),
     port_fwd_len: u16 = 0,
 
     // ── Hardware settings ────────────────────────────────────────
@@ -1229,27 +1212,27 @@ pub const VmConfig = struct {
     started_mono_sec: u64 = 0,
 
     // ── Saved State (persisted) ──────────────────────────────────
-    saved_state_path_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    saved_state_path_buf: [MAX_PATH + 1]u8 = @splat(0),
     saved_state_path_len: u16 = 0,
 
     // ── Shared Folders (9p mount, persisted) ──────────────────────
-    shared_folder_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    shared_folder_buf: [MAX_PATH + 1]u8 = @splat(0),
     shared_folder_len: u16 = 0,
 
     // ── Second (data) disk (persisted) ────────────────────────────
-    disk2_path_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    disk2_path_buf: [MAX_PATH + 1]u8 = @splat(0),
     disk2_path_len: u16 = 0,
     disk2_size_gb: u32 = 0,
     disk2_format: DiskFormat = .qcow2,
 
     // ── Extra (non-primary) disk images (persisted) ───────────────
-    extra_disks: [MAX_EXTRA_DISKS]ExtraDisk = [_]ExtraDisk{ExtraDisk{}} ** MAX_EXTRA_DISKS,
+    extra_disks: [MAX_EXTRA_DISKS]ExtraDisk = @splat(.{}),
 
     // ── USB controller policy (persisted) ─────────────────────────
     usb_policy: UsbPolicy = .usb2,
 
     // ── USB passthrough device, "vendorid:productid" hex (persisted) ──
-    usb_device_buf: [64]u8 = [_]u8{0} ** 64,
+    usb_device_buf: [64]u8 = @splat(0),
     usb_device_len: u16 = 0,
 
     // ── 3D graphics acceleration (virgl), persisted ───────────────
@@ -1277,7 +1260,7 @@ pub const VmConfig = struct {
     autoprotect_last_mono: ?i128 = null,
 
     // ── Floppy disk image path (persisted) ────────────────────────
-    floppy_path_buf: [MAX_PATH + 1]u8 = [_]u8{0} ** (MAX_PATH + 1),
+    floppy_path_buf: [MAX_PATH + 1]u8 = @splat(0),
     floppy_path_len: u16 = 0,
 
     // ── Name accessors ───────────────────────────────────────────
@@ -1727,7 +1710,7 @@ pub fn generateId(buf: *[16]u8) []const u8 {
     const random = prng.random();
     var b: [8]u8 = undefined;
     random.bytes(&b);
-    return std.fmt.bufPrint(buf, "{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}", .{ b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] }) catch "0000000000000000";
+    return std.mem.print(buf, "{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}{x:0>2}", .{ b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] }) catch "0000000000000000";
 }
 
 /// Generates a random unicast, locally-administered MAC address.
@@ -1750,7 +1733,7 @@ pub fn generateMacAddress(buf: *[18]u8) [*:0]const u8 {
     const b4 = random.int(u8);
     const b5 = random.int(u8);
 
-    return std.fmt.bufPrintZ(buf, "{X:0>2}:{X:0>2}:{X:0>2}:{X:0>2}:{X:0>2}:{X:0>2}", .{ b0, b1, b2, b3, b4, b5 }) catch "02:00:00:00:00:00";
+    return std.mem.printSentinel(buf, "{X:0>2}:{X:0>2}:{X:0>2}:{X:0>2}:{X:0>2}:{X:0>2}", .{ b0, b1, b2, b3, b4, b5 }, 0) catch "02:00:00:00:00:00";
 }
 
 // ── Input validation helpers ─────────────────────────────────────────
@@ -1818,7 +1801,7 @@ pub fn isValidDisplayPort(port: u16) bool {
 /// so both `vnc_port` and `spice_port` of every VM are treated as reserved to
 /// avoid two VMs (one VNC, one SPICE) racing for the same TCP port.
 pub fn findUnusedVncPort(vms: []VmConfig) u16 {
-    var reserved = [_]bool{false} ** DISPLAY_PORT_SPAN;
+    var reserved: [DISPLAY_PORT_SPAN]bool = @splat(false);
     for (vms) |*v| {
         if (isValidDisplayPort(v.vnc_port)) reserved[v.vnc_port - VNC_PORT_MIN] = true;
         if (isValidDisplayPort(v.spice_port)) reserved[v.spice_port - VNC_PORT_MIN] = true;
@@ -1835,7 +1818,7 @@ pub fn findUnusedVncPort(vms: []VmConfig) u16 {
 ///
 /// Reserves both `vnc_port` and `spice_port` of every VM, see `findUnusedVncPort`.
 pub fn findUnusedSpicePort(vms: []VmConfig) u16 {
-    var reserved = [_]bool{false} ** DISPLAY_PORT_SPAN;
+    var reserved: [DISPLAY_PORT_SPAN]bool = @splat(false);
     for (vms) |*v| {
         if (isValidDisplayPort(v.spice_port)) reserved[v.spice_port - VNC_PORT_MIN] = true;
         if (isValidDisplayPort(v.vnc_port)) reserved[v.vnc_port - VNC_PORT_MIN] = true;
@@ -1901,7 +1884,7 @@ test "fuzz: utf8PrefixLen returns the longest complete UTF-8 prefix" {
     var input: [256]u8 = undefined;
     for (0..2000) |_| {
         var len: usize = 0;
-        var boundaries = [_]bool{false} ** 257;
+        var boundaries: [257]bool = @splat(false);
         boundaries[0] = true;
         while (len + 4 <= input.len) {
             const cp = rnd.uintLessThan(u21, 0x110000);
@@ -1925,31 +1908,31 @@ test "fuzz: utf8PrefixLen returns the longest complete UTF-8 prefix" {
 
 test "VmConfig: text setters truncate at UTF-8 boundaries" {
     var cfg = VmConfig{};
-    const name = "a" ** (MAX_NAME - 1) ++ "é";
+    const name = &@as([MAX_NAME - 1:0]u8, @splat('a')) ++ "é";
     cfg.setName(name);
     try std.testing.expect(std.unicode.utf8ValidateSlice(cfg.getNameSlice()));
     try std.testing.expectEqualStrings(name[0 .. MAX_NAME - 1], cfg.getNameSlice());
-    cfg.setTags("a" ** 254 ++ "é");
+    cfg.setTags(&@as([254:0]u8, @splat('a')) ++ "é");
     try std.testing.expect(std.unicode.utf8ValidateSlice(cfg.getTagsSlice()));
     try std.testing.expectEqual(@as(usize, 254), cfg.getTagsSlice().len);
-    cfg.setPortForwards("a" ** 510 ++ "é");
+    cfg.setPortForwards(&@as([510:0]u8, @splat('a')) ++ "é");
     try std.testing.expect(std.unicode.utf8ValidateSlice(cfg.getPortForwardsSlice()));
     try std.testing.expectEqual(@as(usize, 510), cfg.getPortForwardsSlice().len);
-    cfg.setNotes("a" ** 4094 ++ "€");
-    try std.testing.expectEqualStrings("a" ** 4094, cfg.getNotesSlice());
-    cfg.setFolder("a" ** 126 ++ "e\u{301}");
-    try std.testing.expectEqualStrings("a" ** 126 ++ "e", cfg.getFolderSlice());
-    cfg.setCloudInit("a" ** (MAX_CLOUD_INIT - 3) ++ "\u{1f680}");
-    try std.testing.expectEqualStrings("a" ** (MAX_CLOUD_INIT - 3), cfg.getCloudInitSlice());
-    cfg.setDiskPath("a" ** (MAX_PATH - 2) ++ "\u{1f680}");
-    try std.testing.expectEqualStrings("a" ** (MAX_PATH - 2), cfg.getDiskPathSlice());
+    cfg.setNotes(&@as([4094:0]u8, @splat('a')) ++ "€");
+    try std.testing.expectEqualStrings(&@as([4094:0]u8, @splat('a')), cfg.getNotesSlice());
+    cfg.setFolder(&@as([126:0]u8, @splat('a')) ++ "e\u{301}");
+    try std.testing.expectEqualStrings(&@as([126:0]u8, @splat('a')) ++ "e", cfg.getFolderSlice());
+    cfg.setCloudInit(&@as([MAX_CLOUD_INIT - 3:0]u8, @splat('a')) ++ "\u{1f680}");
+    try std.testing.expectEqualStrings(&@as([MAX_CLOUD_INIT - 3:0]u8, @splat('a')), cfg.getCloudInitSlice());
+    cfg.setDiskPath(&@as([MAX_PATH - 2:0]u8, @splat('a')) ++ "\u{1f680}");
+    try std.testing.expectEqualStrings(&@as([MAX_PATH - 2:0]u8, @splat('a')), cfg.getDiskPathSlice());
     cfg.setDiskPath("a\xffb");
     try std.testing.expectEqualStrings("a\xffb", cfg.getDiskPathSlice());
 }
 
 test "VmConfig: setName truncates at MAX_NAME" {
     var cfg = VmConfig{};
-    const long = "A" ** (MAX_NAME + 100);
+    const long = &@as([MAX_NAME + 100:0]u8, @splat('A'));
     cfg.setName(long);
     try std.testing.expectEqual(@as(u16, MAX_NAME), cfg.name_len);
 }
@@ -1970,7 +1953,7 @@ test "setNicVnetAny/getNicVnetSliceAny: round-trip, bounds, out-of-range no-op" 
     try std.testing.expectEqualStrings("", cfg.getNicVnetSliceAny(0));
     cfg.setNicVnetAny(99, "ignored"); // out of range: no-op, no panic
     try std.testing.expectEqualStrings("", cfg.getNicVnetSliceAny(99));
-    const long = "x" ** 100;
+    const long = &@as([100:0]u8, @splat('x'));
     cfg.setNicVnetAny(2, long); // truncates to buffer cap
     try std.testing.expect(cfg.getNicVnetSliceAny(2).len < 48);
 }
@@ -2031,7 +2014,7 @@ test "VmConfig: setDiskPath and getDiskPath round-trip" {
 
 test "VmConfig: setDiskPath truncates at MAX_PATH" {
     var cfg = VmConfig{};
-    const long = "X" ** (MAX_PATH + 200);
+    const long = &@as([MAX_PATH + 200:0]u8, @splat('X'));
     cfg.setDiskPath(long);
     try std.testing.expectEqual(@as(u16, MAX_PATH), cfg.disk_path_len);
 }
@@ -2046,7 +2029,7 @@ test "VmConfig: setIsoPath and getIsoPath round-trip" {
 
 test "VmConfig: setIsoPath truncates at MAX_PATH" {
     var cfg = VmConfig{};
-    const long = "Y" ** (MAX_PATH + 200);
+    const long = &@as([MAX_PATH + 200:0]u8, @splat('Y'));
     cfg.setIsoPath(long);
     try std.testing.expectEqual(@as(u16, MAX_PATH), cfg.iso_path_len);
 }
@@ -2990,7 +2973,7 @@ test "VmConfig: clear nic2/nic3 MAC" {
 
 test "VmConfig: setNotes truncates at 4095" {
     var cfg = VmConfig{};
-    const long = "N" ** 5000;
+    const long = &@as([5000:0]u8, @splat('N'));
     cfg.setNotes(long);
     try std.testing.expectEqual(@as(u16, 4095), cfg.notes_len);
     try std.testing.expectEqualStrings(long[0..4095], cfg.getNotesSlice());
@@ -2999,7 +2982,7 @@ test "VmConfig: setNotes truncates at 4095" {
 
 test "VmConfig: setPortForwards truncates at 511" {
     var cfg = VmConfig{};
-    const long = "X" ** 600;
+    const long = &@as([600:0]u8, @splat('X'));
     cfg.setPortForwards(long);
     try std.testing.expectEqual(@as(u16, 511), cfg.port_fwd_len);
     try std.testing.expectEqualStrings(long[0..511], cfg.getPortForwardsSlice());
@@ -3129,7 +3112,7 @@ test "isValidVmName: rejects path separators and empty names" {
 
 test "isValidVmName: rejects names whose /tmp socket paths would exceed sun_path" {
     // Exactly at the cap: "/tmp/hangar-serial-" + 80 + ".sock" = 104 < 108.
-    const at_cap = "a" ** MAX_SOCKET_SAFE_NAME;
+    const at_cap = &@as([MAX_SOCKET_SAFE_NAME:0]u8, @splat('a'));
     try std.testing.expect(isValidVmName(at_cap));
     // One over: the serial socket path would not fit sockaddr_un.sun_path.
     try std.testing.expect(!isValidVmName(at_cap ++ "a"));
@@ -3242,8 +3225,7 @@ test "GpuDevice: fromIndex round-trip" {
 }
 
 test "GpuDevice: toIndex inverts fromIndex" {
-    inline for (std.meta.fields(GpuDevice)) |f| {
-        const v: GpuDevice = @enumFromInt(f.value);
+    inline for (std.meta.tags(GpuDevice)) |v| {
         try std.testing.expectEqual(v, GpuDevice.fromIndex(v.toIndex()));
     }
 }
@@ -3389,7 +3371,7 @@ test "VmAccel: out-of-range fromIndex defaults" {
 
 test "VmAccel: platformDefault returns a valid variant" {
     const pd = VmAccel.platformDefault();
-    const expected: VmAccel = switch (builtin.os.tag) {
+    const expected: VmAccel = switch (builtin.target.os.tag) {
         .linux => .kvm,
         .macos => .hvf,
         .windows => .whpx,
@@ -3403,7 +3385,7 @@ test "VmAccel: platformDefault returns a valid variant" {
 }
 
 test "VmConfig: findUnusedVncPort returns first gap" {
-    var vms: [4]VmConfig = .{VmConfig{}} ** 4;
+    var vms: [4]VmConfig = @splat(.{});
     vms[0].vnc_port = 5900;
     vms[1].vnc_port = 5901;
     // 5902 is free
@@ -3418,13 +3400,13 @@ test "VmConfig: findUnusedVncPort empty list returns 5900" {
 }
 
 test "VmConfig: findUnusedVncPort skips used port" {
-    var vms: [1]VmConfig = .{VmConfig{}} ** 1;
+    var vms: [1]VmConfig = @splat(.{});
     vms[0].vnc_port = 5900;
     try std.testing.expectEqual(@as(u16, 5901), findUnusedVncPort(&vms));
 }
 
 test "VmConfig: findUnusedSpicePort returns first gap" {
-    var vms: [3]VmConfig = .{VmConfig{}} ** 3;
+    var vms: [3]VmConfig = @splat(.{});
     vms[0].spice_port = 5930;
     vms[1].spice_port = 5931;
     // 5932 is free
@@ -3437,7 +3419,7 @@ test "VmConfig: findUnusedSpicePort empty list returns 5930" {
 }
 
 test "VmConfig: findUnusedSpicePort wraps at 5999" {
-    var vms: [1]VmConfig = .{VmConfig{}} ** 1;
+    var vms: [1]VmConfig = @splat(.{});
     vms[0].spice_port = 5999;
     try std.testing.expectEqual(@as(u16, 5930), findUnusedSpicePort(&vms));
 }
@@ -3445,7 +3427,7 @@ test "VmConfig: findUnusedSpicePort wraps at 5999" {
 test "VmConfig: port finders avoid VNC/SPICE cross-collision" {
     // A VM whose SPICE port sits in the overlapping range must block VNC
     // allocation from reusing that TCP port, and vice versa.
-    var vms: [1]VmConfig = .{VmConfig{}} ** 1;
+    var vms: [1]VmConfig = @splat(.{});
     vms[0].vnc_port = 5930;
     vms[0].spice_port = 5931;
     try std.testing.expect(findUnusedVncPort(&vms) != 5931);
@@ -3455,8 +3437,7 @@ test "VmConfig: port finders avoid VNC/SPICE cross-collision" {
 }
 
 test "DisplayType: fromStr round-trip" {
-    inline for (@typeInfo(DisplayType).@"enum".fields) |f| {
-        const variant: DisplayType = @enumFromInt(f.value);
+    inline for (std.meta.tags(DisplayType)) |variant| {
         try std.testing.expectEqual(variant, DisplayType.fromStr(std.mem.span(variant.toStr())));
     }
     try std.testing.expectEqual(DisplayType.vnc, DisplayType.fromStr("unknown"));
@@ -3469,8 +3450,7 @@ test "DisplayType: fromStr backward compat spice" {
 }
 
 test "BootOrder: fromStr round-trip" {
-    inline for (@typeInfo(BootOrder).@"enum".fields) |f| {
-        const variant: BootOrder = @enumFromInt(f.value);
+    inline for (std.meta.tags(BootOrder)) |variant| {
         try std.testing.expectEqual(variant, BootOrder.fromStr(std.mem.span(variant.toStr())));
     }
     try std.testing.expectEqual(BootOrder.disk_first, BootOrder.fromStr("unknown"));
@@ -3478,8 +3458,7 @@ test "BootOrder: fromStr round-trip" {
 }
 
 test "AudioDevice: fromStr round-trip" {
-    inline for (@typeInfo(AudioDevice).@"enum".fields) |f| {
-        const variant: AudioDevice = @enumFromInt(f.value);
+    inline for (std.meta.tags(AudioDevice)) |variant| {
         try std.testing.expectEqual(variant, AudioDevice.fromStr(std.mem.span(variant.toStr())));
     }
     try std.testing.expectEqual(AudioDevice.none, AudioDevice.fromStr("unknown"));
@@ -3487,8 +3466,7 @@ test "AudioDevice: fromStr round-trip" {
 }
 
 test "GpuDevice: fromStr round-trip" {
-    inline for (@typeInfo(GpuDevice).@"enum".fields) |f| {
-        const variant: GpuDevice = @enumFromInt(f.value);
+    inline for (std.meta.tags(GpuDevice)) |variant| {
         try std.testing.expectEqual(variant, GpuDevice.fromStr(std.mem.span(variant.toStr())));
     }
     try std.testing.expectEqual(GpuDevice.virtio_vga_gl, GpuDevice.fromStr("unknown"));
@@ -3496,8 +3474,7 @@ test "GpuDevice: fromStr round-trip" {
 }
 
 test "VmAccel: fromStr round-trip" {
-    inline for (@typeInfo(VmAccel).@"enum".fields) |f| {
-        const variant: VmAccel = @enumFromInt(f.value);
+    inline for (std.meta.tags(VmAccel)) |variant| {
         try std.testing.expectEqual(variant, VmAccel.fromStr(std.mem.span(variant.toStr())));
     }
     try std.testing.expectEqual(VmAccel.auto, VmAccel.fromStr("unknown"));
@@ -3517,7 +3494,7 @@ test "VmConfig: extra disk accessors round-trip" {
 
     // Set and verify each extra disk slot.
     for (0..MAX_EXTRA_DISKS) |i| {
-        const name = std.fmt.bufPrintZ(&buf, "disk{d}.qcow2", .{i}) catch return;
+        const name = std.mem.printSentinel(&buf, "disk{d}.qcow2", .{i}, 0) catch return;
         vm.setExtraDiskPath(i, name);
         try std.testing.expect(vm.hasExtraDisk(i));
         try std.testing.expectEqualStrings(name, vm.getExtraDiskPathSlice(i));

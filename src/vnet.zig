@@ -38,16 +38,16 @@ pub const VNetType = enum(u8) {
     nat = 1,
     host_only = 2,
 
-    pub const count: usize = @typeInfo(@This()).@"enum".fields.len;
+    pub const count: usize = @typeInfo(@This()).@"enum".field_names.len;
 
     pub fn toIndex(self: VNetType) usize {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     /// Maps a combobox index to a `VNetType`. Out-of-range defaults to `.nat`.
     pub fn fromIndex(i: usize) VNetType {
         if (i >= count) return .nat;
-        return @enumFromInt(@as(u8, @intCast(i)));
+        return @fromBackingInt(@intCast(@as(u8, @intCast(i))));
     }
 
     /// Stable persistence/CLI token.
@@ -81,25 +81,25 @@ pub const VNetType = enum(u8) {
 /// One named virtual switch. Strings use fixed inline buffers (no heap) to
 /// match the rest of the codebase's VM-config style.
 pub const VirtualNetwork = struct {
-    name_buf: [NAME_CAP]u8 = [_]u8{0} ** NAME_CAP,
+    name_buf: [NAME_CAP]u8 = @splat(0),
     name_len: u16 = 0,
     vtype: VNetType = .nat,
-    subnet_buf: [IP_CAP]u8 = [_]u8{0} ** IP_CAP,
+    subnet_buf: [IP_CAP]u8 = @splat(0),
     subnet_len: u16 = 0,
-    mask_buf: [IP_CAP]u8 = [_]u8{0} ** IP_CAP,
+    mask_buf: [IP_CAP]u8 = @splat(0),
     mask_len: u16 = 0,
     dhcp: bool = false,
-    dhcp_start_buf: [IP_CAP]u8 = [_]u8{0} ** IP_CAP,
+    dhcp_start_buf: [IP_CAP]u8 = @splat(0),
     dhcp_start_len: u16 = 0,
-    dhcp_end_buf: [IP_CAP]u8 = [_]u8{0} ** IP_CAP,
+    dhcp_end_buf: [IP_CAP]u8 = @splat(0),
     dhcp_end_len: u16 = 0,
-    host_iface_buf: [IFACE_CAP]u8 = [_]u8{0} ** IFACE_CAP,
+    host_iface_buf: [IFACE_CAP]u8 = @splat(0),
     host_iface_len: u16 = 0,
     /// NAT gateway IP (NAT switches only; configured via NAT Settings dialog).
-    gateway_buf: [IP_CAP]u8 = [_]u8{0} ** IP_CAP,
+    gateway_buf: [IP_CAP]u8 = @splat(0),
     gateway_len: u16 = 0,
     /// NAT port-forwarding rules, "hostport:guestip:guestport,..." (NAT only).
-    port_fwd_buf: [PORTFWD_CAP]u8 = [_]u8{0} ** PORTFWD_CAP,
+    port_fwd_buf: [PORTFWD_CAP]u8 = @splat(0),
     port_fwd_len: u16 = 0,
 
     fn setBuf(buf: []u8, len: *u16, s: []const u8) void {
@@ -182,7 +182,7 @@ pub const VirtualNetwork = struct {
 
 /// Fixed-capacity collection of virtual switches, mirroring appstate's fixed VM array.
 pub const NetworkSet = struct {
-    nets: [MAX_VNETS]VirtualNetwork = [_]VirtualNetwork{.{}} ** MAX_VNETS,
+    nets: [MAX_VNETS]VirtualNetwork = @splat(.{}),
     count: usize = 0,
 
     /// Appends a fully-specified switch. No-op when full. Returns success.
@@ -248,7 +248,7 @@ fn emitStr(list: *List, alloc: std.mem.Allocator, s: []const u8) !void {
             else => {
                 if (c < 0x20) {
                     var esc_buf: [6]u8 = undefined;
-                    const esc = std.fmt.bufPrint(&esc_buf, "\\u{x:0>4}", .{@as(u32, c)}) catch
+                    const esc = std.mem.print(&esc_buf, "\\u{x:0>4}", .{@as(u32, c)}) catch
                         return error.OutOfMemory;
                     try list.appendSlice(alloc, esc);
                 } else {
@@ -350,7 +350,7 @@ pub fn parseVersion(content: []const u8) u32 {
     if (i == 0) return 1;
     if (val > CUR_VERSION) {
         var msg_buf: [128]u8 = undefined;
-        wlog.logWarn(std.fmt.bufPrint(&msg_buf, "networks file version newer than supported (max {d}); some settings may be ignored", .{CUR_VERSION}) catch "networks file version newer than supported; some settings may be ignored");
+        wlog.logWarn(std.mem.print(&msg_buf, "networks file version newer than supported (max {d}); some settings may be ignored", .{CUR_VERSION}) catch "networks file version newer than supported; some settings may be ignored");
     }
     return val;
 }
@@ -527,7 +527,7 @@ fn skipValue(input: []const u8) ?[]const u8 {
 /// that follows `:`. Writes into `out`, returns the slice (empty if absent).
 fn fieldStr(obj: []const u8, key: []const u8, out: []u8) []const u8 {
     var pat_buf: [40]u8 = undefined;
-    const pat = std.fmt.bufPrint(&pat_buf, "\"{s}\"", .{key}) catch return out[0..0];
+    const pat = std.mem.print(&pat_buf, "\"{s}\"", .{key}) catch return out[0..0];
     const cur = findKeyValue(obj, pat) orelse return out[0..0];
     const r = readString(cur, out) orelse return out[0..0];
     return r.value;
@@ -536,7 +536,7 @@ fn fieldStr(obj: []const u8, key: []const u8, out: []u8) []const u8 {
 /// Within `obj`, return the boolean value of `"key"` (default false).
 fn fieldBool(obj: []const u8, key: []const u8) bool {
     var pat_buf: [40]u8 = undefined;
-    const pat = std.fmt.bufPrint(&pat_buf, "\"{s}\"", .{key}) catch return false;
+    const pat = std.mem.print(&pat_buf, "\"{s}\"", .{key}) catch return false;
     const cur = findKeyValue(obj, pat) orelse return false;
     return cur.len >= 4 and std.mem.eql(u8, cur[0..4], "true");
 }
@@ -546,7 +546,7 @@ fn fieldBool(obj: []const u8, key: []const u8) bool {
 /// slice (including braces) and the remainder after it. `obj` and `rest` are
 /// always sub-slices of the input (fuzz invariant).
 fn nextObject(s: []const u8) ?struct { obj: []const u8, rest: []const u8 } {
-    const start = std.mem.indexOfScalar(u8, s, '{') orelse return null;
+    const start = std.mem.findScalar(u8, s, '{') orelse return null;
     var depth: usize = 0;
     var i: usize = start;
     var in_str = false;
@@ -737,7 +737,7 @@ test "vnet: emit -> parse round-trip preserves fields" {
 }
 
 test "vnet: UTF-8 names remain valid through truncation and JSON round-trip" {
-    const input = "a" ** 14 ++ "é";
+    const input = &@as([14:0]u8, @splat('a')) ++ "é";
     var original = NetworkSet{};
     try testing.expect(original.add(input, .nat, "", "", false, "", "", ""));
     try testing.expectEqualStrings(input[0..14], original.nets[0].getNameSlice());
@@ -770,7 +770,7 @@ test "vnet fuzz: setBuf keeps the longest complete UTF-8 prefix" {
     var output: [257]u8 = undefined;
     for (0..2000) |_| {
         var input_len: usize = 0;
-        var boundaries = [_]bool{false} ** 257;
+        var boundaries: [257]bool = @splat(false);
         boundaries[0] = true;
         while (input_len + 4 <= input.len) {
             const cp = rnd.uintLessThan(u21, 0x110000);
@@ -797,7 +797,7 @@ test "vnet fuzz: setBuf keeps the longest complete UTF-8 prefix" {
 
 test "vnet: setters clamp to buffer capacity" {
     var n = VirtualNetwork{};
-    const huge = "x" ** 200;
+    const huge = &@as([200:0]u8, @splat('x'));
     n.setName(huge);
     n.setSubnet(huge);
     n.setHostIface(huge);
@@ -994,7 +994,7 @@ test "vnet: fromJson caps at MAX_VNETS" {
     w += hdr.len;
     var i: usize = 0;
     while (i < MAX_VNETS + 5) : (i += 1) {
-        const obj = std.fmt.bufPrint(buf[w..], "{{\"name\": \"VMnet{d}\"}},", .{i}) catch break;
+        const obj = std.mem.print(buf[w..], "{{\"name\": \"VMnet{d}\"}},", .{i}) catch break;
         w += obj.len;
     }
     @memcpy(buf[w..][0..2], "]}");
@@ -1093,7 +1093,7 @@ test "vnet fuzz: supplementary scalars decode from surrogate pairs" {
         const high = 0xd800 + ((cp - 0x10000) >> 10);
         const low = 0xdc00 + ((cp - 0x10000) & 0x3ff);
         var input: [14]u8 = undefined;
-        const json = try std.fmt.bufPrint(&input, "\"\\u{x:0>4}\\u{x:0>4}\"", .{ high, low });
+        const json = try std.mem.print(&input, "\"\\u{x:0>4}\\u{x:0>4}\"", .{ high, low });
         var out: [4]u8 = undefined;
         const r = readString(json, &out) orelse return error.TestUnexpectedResult;
         try testing.expectEqual(cp, try std.unicode.utf8Decode(r.value));
@@ -1175,8 +1175,8 @@ test "vnet: toJson empty set produces valid JSON" {
     var s = NetworkSet{};
     const json = try toJson(&s, testing.allocator);
     defer testing.allocator.free(json);
-    try testing.expect(std.mem.indexOf(u8, json, "\"networks\": [") != null);
-    try testing.expect(std.mem.indexOf(u8, json, "]") != null);
+    try testing.expect(std.mem.find(u8, json, "\"networks\": [") != null);
+    try testing.expect(std.mem.find(u8, json, "]") != null);
 }
 
 test "vnet: VNetType.fromStr unknown defaults to nat" {
@@ -1198,7 +1198,7 @@ test "vnet: VirtualNetwork port_forwards + gateway setters" {
 
 test "vnet: setBuf clamps to buffer capacity" {
     var n = VirtualNetwork{};
-    const huge = "A" ** 300;
+    const huge = &@as([300:0]u8, @splat('A'));
     n.setName(huge);
     n.setPortForwards(huge);
     try testing.expect(n.getNameSlice().len <= 15); // NAME_CAP - 1

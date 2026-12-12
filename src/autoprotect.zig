@@ -37,7 +37,7 @@ pub fn runtimeDue(last_mono: *?i128, enabled: bool, interval_min: u32, last_unix
 /// zero-padded sequence (so lexical order == chronological order, making
 /// "delete the smallest name" the same as "delete the oldest").
 pub fn snapName(buf: []u8, seq: u32) []const u8 {
-    return std.fmt.bufPrint(buf, PREFIX ++ "{d:0>10}", .{seq}) catch buf[0..0];
+    return std.mem.print(buf, PREFIX ++ "{d:0>10}", .{seq}) catch buf[0..0];
 }
 
 /// Is `name` an AutoProtect-managed snapshot?

@@ -12,11 +12,7 @@ const std = @import("std");
 const sync = @import("sync.zig");
 const fbmath = @import("fbmath.zig");
 
-const c = @cImport({
-    @cInclude("rfb/rfbclient.h");
-    @cInclude("stdlib.h");
-    @cInclude("string.h");
-});
+const c = @import("vnc_bindings");
 
 const alloc = std.heap.c_allocator;
 
@@ -463,8 +459,8 @@ test "fuzz: VNC client against a minimal/fuzzed RFB server (connect/poll/onMallo
         var addr: cc.sockaddr.in = .{
             .family = cc.AF.INET,
             .port = std.mem.nativeToBig(u16, port),
-            .addr = 0x0100007f, // 127.0.0.1
-            .zero = [_]u8{0} ** 8,
+            .addr = @import("netutil.zig").LOOPBACK_V4,
+            .zero = @splat(0),
         };
         if (cc.bind(srv, @ptrCast(&addr), @sizeOf(cc.sockaddr.in)) != 0) continue;
         if (cc.listen(srv, 1) != 0) continue;

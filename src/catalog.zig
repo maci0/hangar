@@ -49,7 +49,7 @@ pub fn find(slug: []const u8) ?CatalogEntry {
 /// Backend capabilities (max NICs / disks / displays / VMs) as JSON. The
 /// frontend reads this to render form fields dynamically instead of hardcoding.
 pub fn capabilitiesJson(buf: []u8) []const u8 {
-    return std.fmt.bufPrint(buf,
+    return std.mem.print(buf,
         \\{{"max_vms":{d},"max_nics":{d},"max_extra_disks":{d},"max_displays":{d},"version":"1.0"}}
     , .{ vm.MAX_VMS, vm.MAX_NICS, vm.MAX_EXTRA_DISKS, vm.MAX_DISPLAYS }) catch "{}";
 }
@@ -66,7 +66,7 @@ pub fn catalogJson(buf: []u8) []const u8 {
             buf[w] = ',';
             w += 1;
         }
-        const part = std.fmt.bufPrint(buf[w..],
+        const part = std.mem.print(buf[w..],
             \\{{"id":"{s}","name":"{s}","guest_os":{d},"memory_mb":{d},"cpu_cores":{d},"disk_size_gb":{d},"firmware":{d},"description":"{s}"}}
         , .{ entry.id, entry.name, entry.guest_os, entry.memory_mb, entry.cpu_cores, entry.disk_size_gb, entry.firmware, entry.description }) catch return "[]";
         w += part.len;
@@ -97,7 +97,7 @@ test "catalog: every entry has valid guest_os, firmware, and sane specs" {
 test "catalog: catalogJson includes the firmware field" {
     var buf: [4096]u8 = undefined;
     const s = catalogJson(&buf);
-    try std.testing.expect(std.mem.indexOf(u8, s, "\"firmware\":") != null);
+    try std.testing.expect(std.mem.find(u8, s, "\"firmware\":") != null);
 }
 
 test "catalog: find returns the matching entry and null otherwise" {
@@ -109,13 +109,13 @@ test "catalog: catalogJson is a well-formed array containing every entry" {
     var buf: [4096]u8 = undefined;
     const s = catalogJson(&buf);
     try std.testing.expect(s[0] == '[' and s[s.len - 1] == ']');
-    for (entries) |e| try std.testing.expect(std.mem.indexOf(u8, s, e.id) != null);
+    for (entries) |e| try std.testing.expect(std.mem.find(u8, s, e.id) != null);
 }
 
 test "catalog: capabilitiesJson reports the compile-time limits" {
     var buf: [256]u8 = undefined;
     const s = capabilitiesJson(&buf);
-    try std.testing.expect(std.mem.indexOf(u8, s, "\"max_nics\":8") != null);
+    try std.testing.expect(std.mem.find(u8, s, "\"max_nics\":8") != null);
 }
 
 test "fuzz: find never panics on random slug bytes" {

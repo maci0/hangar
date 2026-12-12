@@ -23,19 +23,19 @@ fn configHome() ?[]const u8 {
 /// Return the hangar config directory path, or null if no config home is set.
 pub fn configDir(buf: *[512]u8) ?[]const u8 {
     const home = configHome() orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/.config/hangar", .{home}) catch null;
+    return std.mem.print(buf, "{s}/.config/hangar", .{home}) catch null;
 }
 
 /// Return the path to vms.json, or null if no config home is set.
 pub fn vmsPath(buf: *[512]u8) ?[]const u8 {
     const home = configHome() orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/.config/hangar/vms.json", .{home}) catch null;
+    return std.mem.print(buf, "{s}/.config/hangar/vms.json", .{home}) catch null;
 }
 
 /// Return the path to networks.json, or null if no config home is set.
 pub fn networksPath(buf: *[512]u8) ?[]const u8 {
     const home = configHome() orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/.config/hangar/networks.json", .{home}) catch null;
+    return std.mem.print(buf, "{s}/.config/hangar/networks.json", .{home}) catch null;
 }
 
 /// True when `p` is safe to embed in a QEMU path-valued option
@@ -44,7 +44,7 @@ pub fn networksPath(buf: *[512]u8) ?[]const u8 {
 /// One definition shared by the config form and the CD/ISO handlers so the
 /// accepted set cannot drift.
 pub fn isSafePath(p: []const u8) bool {
-    if (std.mem.indexOf(u8, p, "..") != null) return false;
+    if (std.mem.find(u8, p, "..") != null) return false;
     for (p) |ch| {
         if (ch == ',' or ch < 0x20 or ch == 0x7f) return false;
     }
@@ -55,9 +55,9 @@ pub fn isSafePath(p: []const u8) bool {
 /// Returns the portion after the last '/' and before the last '.'.
 /// If no extension, returns the whole basename.
 pub fn basenameWithoutExt(path: []const u8, buf: []u8) []const u8 {
-    const sep = std.mem.lastIndexOfScalar(u8, path, '/');
+    const sep = std.mem.findScalarLast(u8, path, '/');
     const filename = if (sep) |s| path[s + 1 ..] else path;
-    const dot = std.mem.lastIndexOfScalar(u8, filename, '.');
+    const dot = std.mem.findScalarLast(u8, filename, '.');
     const base = if (dot) |d| filename[0..d] else filename;
     const len = @min(base.len, buf.len);
     @memcpy(buf[0..len], base[0..len]);
@@ -67,18 +67,18 @@ pub fn basenameWithoutExt(path: []const u8, buf: []u8) []const u8 {
 /// Build a clone disk path by stripping the source extension and appending a suffix.
 /// E.g. cloneDiskPath(buf, "/vms/vm.qcow2", "_clone.qcow2") → "/vms/vm_clone.qcow2"
 pub fn cloneDiskPath(buf: []u8, src_disk: []const u8, suffix: []const u8) ![]const u8 {
-    const ext = std.fs.path.extension(src_disk);
+    const ext = std.Io.Dir.path.extension(src_disk);
     const base = src_disk[0 .. src_disk.len - ext.len];
-    return std.fmt.bufPrint(buf, "{s}{s}", .{ base, suffix });
+    return std.mem.print(buf, "{s}{s}", .{ base, suffix });
 }
 
 /// Derive a VMDK filename from an OVF save path.
 /// Strips the extension from save_path and appends "-disk1.vmdk".
 /// E.g. deriveVmdkHref(buf, "/tmp/myvm.ovf") → "/tmp/myvm-disk1.vmdk"
 pub fn deriveVmdkHref(save_path: []const u8, buf: []u8) ![]const u8 {
-    const ext = std.fs.path.extension(save_path);
+    const ext = std.Io.Dir.path.extension(save_path);
     const base = save_path[0 .. save_path.len - ext.len];
-    return std.fmt.bufPrint(buf, "{s}-disk1.vmdk", .{base});
+    return std.mem.print(buf, "{s}-disk1.vmdk", .{base});
 }
 
 test "configDir returns expected suffix when HOME is set" {
@@ -293,7 +293,7 @@ test "fuzz: isSafePath accepts nothing carrying a rejected byte" {
         for (buf[0..n]) |*b| b.* = rnd.int(u8);
         const p = buf[0..n];
         if (isSafePath(p)) {
-            try std.testing.expect(std.mem.indexOf(u8, p, "..") == null);
+            try std.testing.expect(std.mem.find(u8, p, "..") == null);
             for (p) |ch| try std.testing.expect(ch != ',' and ch >= 0x20 and ch != 0x7f);
         }
     }

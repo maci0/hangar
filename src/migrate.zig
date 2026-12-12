@@ -25,7 +25,7 @@ const HTTP_INTERNAL_ERROR = httpresp.HTTP_INTERNAL_ERROR;
 /// response).
 pub fn isValidDest(dest: []const u8) bool {
     if (!std.mem.startsWith(u8, dest, "tcp:")) return false;
-    if (std.mem.indexOf(u8, dest, "..") != null) return false;
+    if (std.mem.find(u8, dest, "..") != null) return false;
     for (dest) |ch| {
         if (ch < 0x20) return false; // control characters
         if (ch == '"' or ch == '\\') return false; // JSON string break-out
@@ -87,9 +87,9 @@ pub fn start(req: []const u8) ![]const u8 {
 /// Map a `status` JSON body to an HTTP code (success stays 200; error payloads
 /// get the same 4xx/5xx the text/plain mapper assigns the equivalent tokens).
 pub fn statusHttpCode(body: []const u8) u16 {
-    if (std.mem.indexOf(u8, body, "\"status\":\"error\"") == null) return HTTP_OK;
-    if (std.mem.indexOf(u8, body, "invalid idx") != null or std.mem.indexOf(u8, body, "bad idx") != null) return HTTP_NOT_FOUND;
-    if (std.mem.indexOf(u8, body, "not running") != null) return HTTP_CONFLICT;
+    if (std.mem.find(u8, body, "\"status\":\"error\"") == null) return HTTP_OK;
+    if (std.mem.find(u8, body, "invalid idx") != null or std.mem.find(u8, body, "bad idx") != null) return HTTP_NOT_FOUND;
+    if (std.mem.find(u8, body, "not running") != null) return HTTP_CONFLICT;
     return HTTP_INTERNAL_ERROR;
 }
 
@@ -118,7 +118,7 @@ pub fn status(req: []const u8, buf: []u8) []const u8 {
 
     var status_buf: [128]u8 = undefined;
     const s = client.queryMigrateStatus(&status_buf) catch return "{\"status\":\"error\",\"error\":\"qmp query\"}";
-    const resp = std.fmt.bufPrint(buf, "{{\"status\":\"{s}\"}}", .{s}) catch return "{\"status\":\"error\"}";
+    const resp = std.mem.print(buf, "{{\"status\":\"{s}\"}}", .{s}) catch return "{\"status\":\"error\"}";
     return buf[0..resp.len];
 }
 
@@ -194,7 +194,7 @@ test "fuzz: isValidDest accepts nothing it claims is unsafe" {
         const dest = input[0..len];
         if (isValidDest(dest)) {
             try std.testing.expect(std.mem.startsWith(u8, dest, "tcp:"));
-            try std.testing.expect(std.mem.indexOf(u8, dest, "..") == null);
+            try std.testing.expect(std.mem.find(u8, dest, "..") == null);
             for (dest) |ch| try std.testing.expect(ch >= 0x20 and ch != '"' and ch != '\\');
         }
     }

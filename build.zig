@@ -1,13 +1,10 @@
-const std = @import("std");
+//! Build the Hangar executables and register local verification steps.
 
-pub fn build(b: *std.Build) !void {
+const std = @import("std");
+const Translator = @import("translate_c").Translator;
+
+pub fn build(b: *std.Build) void {
     if (comptime !std.mem.eql(u8, @import("builtin").zig_version_string, @import("build.zig.zon").minimum_zig_version)) @compileError("Use the Zig version declared in build.zig.zon");
-    const local_global_cache = b.pathFromRoot(".zig-cache/global");
-    const local_global_cache_dir = try std.Io.Dir.cwd().createDirPathOpen(b.graph.io, local_global_cache, .{});
-    b.graph.global_cache_root = .{
-        .path = local_global_cache,
-        .handle = local_global_cache_dir,
-    };
 
     const target = b.standardTargetOptions(.{ .default_target = .{ .cpu_model = .baseline } });
     const optimize = b.standardOptimizeOption(.{});
@@ -40,15 +37,22 @@ pub fn build(b: *std.Build) !void {
     b.getInstallStep().dependOn(&install_webui_app.step);
 
     const webui_run = b.step("webui", "Run webui desktop app");
-    const webui_run_cmd = b.addSystemCommand(&.{b.getInstallPath(.bin, "hangar-webui")});
+    const webui_run_cmd = b.addRunFile(b.graph.path(.install_bin, webui_app.out_filename));
     webui_run_cmd.step.dependOn(&install_webui_app.step);
     webui_run.dependOn(&webui_run_cmd.step);
 
     // ── Web Backend ──
+    const vnc_bindings: Translator = .init(b.dependency("translate_c", .{}), .{
+        .name = "vnc_bindings",
+        .c_source_file = b.path("src/vnc_client.h"),
+        .target = target,
+        .optimize = optimize,
+        .link_system_libs = &.{.{ .name = "libvncclient" }},
+    });
     const web_mod = b.createModule(.{ .root_source_file = b.path("src/web_server.zig"), .target = target, .optimize = optimize });
 
     web_mod.link_libc = true;
-    web_mod.linkSystemLibrary("libvncclient", .{});
+    web_mod.addImport("vnc_bindings", vnc_bindings.mod);
     const web_exe = b.addExecutable(.{ .name = "hangar-web", .root_module = web_mod, .use_llvm = true, .use_lld = true });
     // The UI bundle (src/web/dist) is @embedFile'd, so it must exist before the exe compiles.
     const build_ui = b.addSystemCommand(&.{ "bun", "scripts/build-web.ts" });
@@ -57,7 +61,7 @@ pub fn build(b: *std.Build) !void {
     b.getInstallStep().dependOn(&install_web_exe.step);
 
     const web_run = b.step("web", "Run web frontend");
-    const web_cmd = b.addSystemCommand(&.{b.getInstallPath(.bin, "hangar-web")});
+    const web_cmd = b.addRunFile(b.graph.path(.install_bin, web_exe.out_filename));
     web_cmd.step.dependOn(&install_web_exe.step);
     web_run.dependOn(&web_cmd.step);
 
@@ -81,7 +85,7 @@ pub fn build(b: *std.Build) !void {
         const tm = b.createModule(.{ .root_source_file = b.path(src_path), .target = target, .optimize = optimize });
         tm.link_libc = true;
         if (std.mem.eql(u8, mod, "vnc_client") or std.mem.eql(u8, mod, "framebuffer") or std.mem.eql(u8, mod, "web_server")) {
-            tm.linkSystemLibrary("libvncclient", .{});
+            tm.addImport("vnc_bindings", vnc_bindings.mod);
         }
         if (std.mem.eql(u8, mod, "webui_app")) {
             tm.addImport("webui", webui_mod);
@@ -141,8 +145,9 @@ pub fn build(b: *std.Build) !void {
     // src/web bundles) and scratch trees are never formatted or flagged.
     const fmt_check = b.step("fmt-check", "Check formatting and AST validity of tracked Zig sources (zig fmt)");
     const fmt_cmd = b.addSystemCommand(&.{
-        "bash", "-euo", "pipefail", "-c", "git ls-files -z '*.zig' '*.zon' | xargs -0 \"$1\" fmt --check --ast-check", "fmt-check", b.graph.zig_exe,
+        "bash", "-euo", "pipefail", "-c", "git ls-files -z '*.zig' '*.zon' | xargs -0 \"$1\" fmt --check --ast-check", "fmt-check",
     });
+    fmt_cmd.addFileArg(.zig_exe);
     fmt_check.dependOn(&fmt_cmd.step);
 
     const lint_shell = b.step("lint-shell", "Lint shell scripts (shellcheck)");
@@ -159,12 +164,13 @@ pub fn build(b: *std.Build) !void {
     // in .yamllint blocking, so "warning" can never scroll by unnoticed.
     const lint_yaml = b.step("lint-yaml", "Lint tracked YAML (yamllint)");
     const lint_yaml_cmd = b.addSystemCommand(&.{
-        "bash",      "-euo",                      "pipefail", "-c",
+        "bash",      "-euo", "pipefail", "-c",
         \\git ls-files -z '*.yml' '*.yaml' |
         \\xargs -0rn1 yamllint --no-warnings -c "$1"
         ,
-        "lint-yaml", b.pathFromRoot(".yamllint"),
+        "lint-yaml",
     });
+    lint_yaml_cmd.addFileArg(b.path(".yamllint"));
     lint_yaml.dependOn(&lint_yaml_cmd.step);
 
     const cli_test = b.step("test-cli", "Check CLI help/version output and write failures without a daemon");
@@ -187,7 +193,7 @@ pub fn build(b: *std.Build) !void {
             ,
             "test-cli",
         });
-        cli_cmd.addArtifactArg(exe);
+        cli_cmd.addArtifactArg2(exe, .{});
         cli_cmd.setEnvironmentVariable("NO_COLOR", "1");
         cli_cmd.setEnvironmentVariable("TERM", "dumb");
         cli_test.dependOn(&cli_cmd.step);
@@ -226,7 +232,7 @@ pub fn build(b: *std.Build) !void {
         ,
         "test-cli-help",
     });
-    client_help_test.addArtifactArg(vmrun_exe);
+    client_help_test.addArtifactArg2(vmrun_exe, .{});
     client_help_test.setEnvironmentVariable("NO_COLOR", "1");
     client_help_test.setEnvironmentVariable("TERM", "dumb");
     cli_test.dependOn(&client_help_test.step);
@@ -245,14 +251,14 @@ pub fn build(b: *std.Build) !void {
         ,
         "test-cli-config",
     });
-    client_config_test.addArtifactArg(vmrun_exe);
+    client_config_test.addArtifactArg2(vmrun_exe, .{});
     cli_test.dependOn(&client_config_test.step);
 
     const clispec_test = b.addSystemCommand(&.{
         "bash",         "-euo", "pipefail", "-c",
         \\schema=$("$1" schema)
         \\printf '%s' "$schema" | grep -q '"clispec":"0.3"'
-        \\printf '%s' "$schema" | grep -q '"version":"0.6.0"'
+        \\printf '%s' "$schema" | grep -q '"version":"0.7.0"'
         \\printf '%s' "$schema" | grep -q '"piped":"text"'
         \\printf '%s' "$schema" | grep -q '"name":"list"'
         \\printf '%s' "$schema" | grep -q '"name":"snapshot list"'
@@ -262,9 +268,9 @@ pub fn build(b: *std.Build) !void {
         \\text=$("$1" -o text schema)
         \\printf '%s' "$text" | grep -q '"clispec":"0.3"'
         \\ver=$("$1" -o json --version)
-        \\test "$ver" = '{"version":"0.6.0"}'
+        \\test "$ver" = '{"version":"0.7.0"}'
         \\plain=$("$1" -o text --version)
-        \\test "$plain" = 'vmrun 0.6.0'
+        \\test "$plain" = 'vmrun 0.7.0'
         \\help=$("$1" --help)
         \\printf '%s' "$help" | grep -q 'schema'
         \\rc=0
@@ -279,7 +285,7 @@ pub fn build(b: *std.Build) !void {
         ,
         "test-clispec",
     });
-    clispec_test.addArtifactArg(vmrun_exe);
+    clispec_test.addArtifactArg2(vmrun_exe, .{});
     clispec_test.setEnvironmentVariable("NO_COLOR", "1");
     clispec_test.setEnvironmentVariable("TERM", "dumb");
     cli_test.dependOn(&clispec_test.step);

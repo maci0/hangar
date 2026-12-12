@@ -19,13 +19,13 @@ pub fn routeExact(req: []const u8, prefix: []const u8) bool {
 /// `/`, or `?`. Returns null if the prefix is absent or no terminator follows.
 pub fn parseIdx(req: []const u8, prefix: []const u8) ?usize {
     if (!std.mem.startsWith(u8, req, prefix)) return null;
-    const line = req[0 .. std.mem.indexOfAny(u8, req, "\r\n") orelse req.len];
+    const line = req[0 .. std.mem.findAny(u8, req, "\r\n") orelse req.len];
     if (line.len < prefix.len) return null;
     const rest = line[prefix.len..];
     var end: usize = rest.len;
     var found = false;
     for ([_]u8{ ' ', '/', '?' }) |term| {
-        if (std.mem.indexOfScalar(u8, rest, term)) |i| {
+        if (std.mem.findScalar(u8, rest, term)) |i| {
             if (i < end) end = i;
             found = true;
         }
@@ -40,12 +40,12 @@ pub fn parseIdx(req: []const u8, prefix: []const u8) ?usize {
 /// substring search which might match ambiguous segments.
 pub fn parseVmIdxSuffix(req: []const u8, prefix: []const u8, suffix: []const u8) ?usize {
     if (!std.mem.startsWith(u8, req, prefix)) return null;
-    const line = req[0 .. std.mem.indexOfAny(u8, req, "\r\n") orelse req.len];
+    const line = req[0 .. std.mem.findAny(u8, req, "\r\n") orelse req.len];
     if (line.len < prefix.len) return null;
     const rest = line[prefix.len..];
-    const path_end = std.mem.indexOfAny(u8, rest, " ?") orelse rest.len;
+    const path_end = std.mem.findAny(u8, rest, " ?") orelse rest.len;
     const path = rest[0..path_end];
-    const digit_end = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
+    const digit_end = std.mem.findScalar(u8, path, '/') orelse path.len;
     const idx = std.fmt.parseInt(usize, path[0..digit_end], 10) catch return null;
     if (!std.mem.eql(u8, path[digit_end..], suffix)) return null;
     return idx;
@@ -58,12 +58,12 @@ pub fn parseVmIdxSuffix(req: []const u8, prefix: []const u8, suffix: []const u8)
 /// a space, `?`, or end of input.
 pub fn parseVmIdxExact(req: []const u8, prefix: []const u8) ?usize {
     if (!std.mem.startsWith(u8, req, prefix)) return null;
-    const line = req[0 .. std.mem.indexOfAny(u8, req, "\r\n") orelse req.len];
+    const line = req[0 .. std.mem.findAny(u8, req, "\r\n") orelse req.len];
     if (line.len < prefix.len) return null;
     const rest = line[prefix.len..];
     var end: usize = rest.len;
     for ([_]u8{ ' ', '/', '?' }) |term| {
-        if (std.mem.indexOfScalar(u8, rest, term)) |i| {
+        if (std.mem.findScalar(u8, rest, term)) |i| {
             if (i < end) end = i;
         }
     }
@@ -76,17 +76,17 @@ pub fn parseVmIdxExact(req: []const u8, prefix: []const u8) ?usize {
 /// Find a header value by (case-insensitive) name in the header block. `name`
 /// must include the trailing `": "`. Returns the value up to CRLF, or null.
 pub fn findHeader(raw: []const u8, name: []const u8) ?[]const u8 {
-    const headers = raw[0 .. std.mem.indexOf(u8, raw, "\r\n\r\n") orelse raw.len];
+    const headers = raw[0 .. std.mem.find(u8, raw, "\r\n\r\n") orelse raw.len];
     var pos: usize = 0;
     while (pos < headers.len) {
         if (headers.len - pos >= name.len and
             std.ascii.eqlIgnoreCase(headers[pos .. pos + name.len], name))
         {
             const val_start = pos + name.len;
-            const val_end = std.mem.indexOfScalar(u8, headers[val_start..], '\r') orelse (headers.len - val_start);
+            const val_end = std.mem.findScalar(u8, headers[val_start..], '\r') orelse (headers.len - val_start);
             return headers[val_start .. val_start + val_end];
         }
-        if (std.mem.indexOfScalarPos(u8, headers, pos, '\n')) |nl| {
+        if (std.mem.findScalarPos(u8, headers, pos, '\n')) |nl| {
             pos = nl + 1;
         } else break;
     }
@@ -109,13 +109,13 @@ pub fn requestLine(req: []const u8, out: []u8) []const u8 {
 /// space after the colon is optional per RFC 9110, so `Content-Length:42` and
 /// `Content-Length: 42` must both parse.
 pub fn parseContentLength(raw: []const u8) ?usize {
-    const req = if (std.mem.indexOf(u8, raw, "\r\n\r\n")) |end| raw[0 .. end + 2] else raw;
+    const req = if (std.mem.find(u8, raw, "\r\n\r\n")) |end| raw[0 .. end + 2] else raw;
     var pos: usize = 0;
     while (pos < req.len) {
-        const nl = std.mem.indexOfScalarPos(u8, req, pos, '\n') orelse break;
+        const nl = std.mem.findScalarPos(u8, req, pos, '\n') orelse break;
         const line = std.mem.trim(u8, req[pos..nl], " \r\t");
         pos = nl + 1;
-        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        const colon = std.mem.findScalar(u8, line, ':') orelse continue;
         if (!std.ascii.eqlIgnoreCase(std.mem.trim(u8, line[0..colon], " \t"), "content-length")) continue;
         return std.fmt.parseInt(usize, std.mem.trim(u8, line[colon + 1 ..], " \t"), 10) catch null;
     }
@@ -124,7 +124,7 @@ pub fn parseContentLength(raw: []const u8) ?usize {
 
 /// The request body (bytes after the CRLFCRLF header terminator), or null.
 pub fn getBody(req: []const u8) ?[]const u8 {
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return null;
+    const body_start = std.mem.find(u8, req, "\r\n\r\n") orelse return null;
     return req[body_start + 4 ..];
 }
 

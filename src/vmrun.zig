@@ -88,7 +88,7 @@ const usage =
     \\
 ;
 
-const release = "0.6.0";
+const release = "0.7.0";
 const version = "vmrun " ++ release ++ "\n";
 const version_json = "{\"version\":\"" ++ release ++ "\"}\n";
 
@@ -324,7 +324,7 @@ pub fn main(init: std.process.Init) !void {
     // code) instead of letting Zig dump an error-return trace at the user.
     run(init) catch |err| {
         var buf: [128]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: {s}\n", .{@errorName(err)}) catch "Error: command failed\n";
+        const msg = std.mem.printSentinel(&buf, "Error: {s}\n", .{@errorName(err)}, 0) catch "Error: command failed\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitFail();
     };
@@ -406,14 +406,14 @@ fn run(init: std.process.Init) !void {
 
     const url = transport.Url.parse(server_url) orelse {
         var buf: [256]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: invalid server URL '{s}' (expected http://host:port or unix:///path)\n", .{server_url}) catch "Error: invalid server URL\n";
+        const msg = std.mem.printSentinel(&buf, "Error: invalid server URL '{s}' (expected http://host:port or unix:///path)\n", .{server_url}, 0) catch "Error: invalid server URL\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitUsage();
     };
 
     var conn = transport.Connection.connect(&url) orelse {
         var buf: [256]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: failed to connect to server '{s}' (is the daemon running?)\n", .{server_url}) catch "Error: failed to connect to server\n";
+        const msg = std.mem.printSentinel(&buf, "Error: failed to connect to server '{s}' (is the daemon running?)\n", .{server_url}, 0) catch "Error: failed to connect to server\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitFail();
     };
@@ -596,7 +596,7 @@ fn validateArgs(command: []const u8, args: []const []const u8) void {
         // both report "unknown option" for stray dash args.
         const kind = if (command.len > 0 and command[0] == '-') "option" else "command";
         var buf: [96]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: unknown {s} '{s}' (run with --help for usage)\n", .{ kind, command }) catch "Error: unknown command\n";
+        const msg = std.mem.printSentinel(&buf, "Error: unknown {s} '{s}' (run with --help for usage)\n", .{ kind, command }, 0) catch "Error: unknown command\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitUsage();
     };
@@ -606,7 +606,7 @@ fn validateArgs(command: []const u8, args: []const []const u8) void {
         // missing mem/cpu/disk, not the name; `resize vm` is missing a size, not
         // a name), so derive the message from the command's real argument shape.
         var buf: [160]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: '{s}' requires {s} (run with --help for usage)\n", .{ command, argHint(command) }) catch "Error: missing arguments\n";
+        const msg = std.mem.printSentinel(&buf, "Error: '{s}' requires {s} (run with --help for usage)\n", .{ command, argHint(command) }, 0) catch "Error: missing arguments\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitUsage();
     }
@@ -615,7 +615,7 @@ fn validateArgs(command: []const u8, args: []const []const u8) void {
     // command appears to succeed: bad for interactive use and worse in scripts.
     if (args.len > arity) {
         var buf: [96]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: too many arguments for '{s}' (run with --help for usage)\n", .{command}) catch "Error: too many arguments\n";
+        const msg = std.mem.printSentinel(&buf, "Error: too many arguments for '{s}' (run with --help for usage)\n", .{command}, 0) catch "Error: too many arguments\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitUsage();
     }
@@ -635,7 +635,7 @@ fn validateArgs(command: []const u8, args: []const []const u8) void {
         validatePort(args[2]);
     } else if (std.mem.eql(u8, command, "set") and !isSettableField(args[1])) {
         var sb: [256]u8 = undefined;
-        const m = std.fmt.bufPrintZ(&sb, "Error: unknown field '{s}' (settable: {s})\n", .{ args[1], SETTABLE_FIELDS_HELP }) catch "Error: unknown field\n";
+        const m = std.mem.printSentinel(&sb, "Error: unknown field '{s}' (settable: {s})\n", .{ args[1], SETTABLE_FIELDS_HELP }, 0) catch "Error: unknown field\n";
         fdWrite(c.STDERR_FILENO, m);
         exitUsage();
     }
@@ -646,7 +646,7 @@ fn validateArgs(command: []const u8, args: []const []const u8) void {
 fn validateUint(command: []const u8, field: []const u8, value: []const u8) void {
     _ = std.fmt.parseInt(u32, value, 10) catch {
         var buf: [192]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: {s} {s} must be a non-negative integer, got '{s}'\n", .{ command, field, value }) catch "Error: invalid number\n";
+        const msg = std.mem.printSentinel(&buf, "Error: {s} {s} must be a non-negative integer, got '{s}'\n", .{ command, field, value }, 0) catch "Error: invalid number\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitUsage();
     };
@@ -658,7 +658,7 @@ fn validatePort(value: []const u8) void {
     const p = std.fmt.parseInt(u16, value, 10) catch 0;
     if (p == 0) {
         var buf: [128]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&buf, "Error: migrate port must be 1-65535, got '{s}'\n", .{value}) catch "Error: invalid port\n";
+        const msg = std.mem.printSentinel(&buf, "Error: migrate port must be 1-65535, got '{s}'\n", .{value}, 0) catch "Error: invalid port\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitUsage();
     }
@@ -668,7 +668,7 @@ fn validatePort(value: []const u8) void {
 /// fails against a live daemon is a runtime condition, not a usage mistake.
 fn notFound(target: []const u8) noreturn {
     var buf: [128]u8 = undefined;
-    const msg = std.fmt.bufPrintZ(&buf, "Error: VM '{s}' not found\n", .{target}) catch "Error: VM not found\n";
+    const msg = std.mem.printSentinel(&buf, "Error: VM '{s}' not found\n", .{target}, 0) catch "Error: VM not found\n";
     fdWrite(c.STDERR_FILENO, msg);
     exitFail();
 }
@@ -691,7 +691,7 @@ fn sendRequest(allocator: std.mem.Allocator, conn: *transport.Connection, method
     // runtime-error code) instead.
     if (errorEnvelopeMsg(buf[0..n])) |detail| {
         var ebuf: [320]u8 = undefined;
-        const msg = std.fmt.bufPrintZ(&ebuf, "Error: {s}\n", .{detail}) catch "Error: server returned an error\n";
+        const msg = std.mem.printSentinel(&ebuf, "Error: {s}\n", .{detail}, 0) catch "Error: server returned an error\n";
         fdWrite(c.STDERR_FILENO, msg);
         exitFail();
     }
@@ -715,8 +715,8 @@ fn findVmIdxInJson(json: []const u8, target: []const u8) ?usize {
     const escaped = httpresp.jsonEscape(&escaped_buf, target);
     if (escaped.truncated) return null;
     var search_buf: [vm.MAX_NAME * 6 + 9]u8 = undefined;
-    const pat = std.fmt.bufPrint(&search_buf, "\"name\":\"{s}\"", .{escaped.escaped}) catch return null;
-    const name_pos = std.mem.indexOf(u8, json, pat) orelse return null;
+    const pat = std.mem.print(&search_buf, "\"name\":\"{s}\"", .{escaped.escaped}) catch return null;
+    const name_pos = std.mem.find(u8, json, pat) orelse return null;
     const idx_pat = "\"idx\":";
     const before = json[0..name_pos];
     var i: usize = before.len;
@@ -724,8 +724,8 @@ fn findVmIdxInJson(json: []const u8, target: []const u8) ?usize {
         i -= 1;
         if (std.mem.startsWith(u8, before[i..], idx_pat)) {
             const num_start = i + idx_pat.len;
-            const num_end = std.mem.indexOfScalar(u8, before[num_start..], ',') orelse
-                std.mem.indexOfScalar(u8, before[num_start..], '}') orelse (before.len - num_start);
+            const num_end = std.mem.findScalar(u8, before[num_start..], ',') orelse
+                std.mem.findScalar(u8, before[num_start..], '}') orelse (before.len - num_start);
             return std.fmt.parseInt(usize, before[num_start..][0..num_end], 10) catch return null;
         }
     }
@@ -744,7 +744,7 @@ fn resolveVm(allocator: std.mem.Allocator, conn: *transport.Connection, target: 
     // arbitrary VM, so refuse an ambiguous name and tell the user to use the index.
     if (countVmNameMatches(json, target) > 1) {
         var b: [192]u8 = undefined;
-        const m = std.fmt.bufPrintZ(&b, "Error: multiple VMs named '{s}'; address it by index (run `list`)\n", .{target}) catch "Error: ambiguous VM name\n";
+        const m = std.mem.printSentinel(&b, "Error: multiple VMs named '{s}'; address it by index (run `list`)\n", .{target}, 0) catch "Error: ambiguous VM name\n";
         fdWrite(c.STDERR_FILENO, m);
         exitFail();
     }
@@ -759,10 +759,10 @@ fn countVmNameMatches(json: []const u8, name: []const u8) usize {
     const escaped = httpresp.jsonEscape(&escaped_buf, name);
     if (escaped.truncated) return 0;
     var search_buf: [vm.MAX_NAME * 6 + 9]u8 = undefined;
-    const pat = std.fmt.bufPrint(&search_buf, "\"name\":\"{s}\"", .{escaped.escaped}) catch return 0;
+    const pat = std.mem.print(&search_buf, "\"name\":\"{s}\"", .{escaped.escaped}) catch return 0;
     var n: usize = 0;
     var rest = json;
-    while (std.mem.indexOf(u8, rest, pat)) |p| {
+    while (std.mem.find(u8, rest, pat)) |p| {
         n += 1;
         rest = rest[p + pat.len ..];
     }
@@ -770,7 +770,7 @@ fn countVmNameMatches(json: []const u8, name: []const u8) usize {
 }
 
 fn nextJsonObject(rest: *[]const u8) ?[]const u8 {
-    const start = std.mem.indexOfScalar(u8, rest.*, '{') orelse return null;
+    const start = std.mem.findScalar(u8, rest.*, '{') orelse return null;
     var depth: usize = 0;
     var in_string = false;
     var escaped = false;
@@ -821,11 +821,11 @@ fn cmdList(allocator: std.mem.Allocator, conn: *transport.Connection) !void {
         if (wantsJson()) {
             if (idx != 0) try items.append(allocator, ',');
             var nbuf: [32]u8 = undefined;
-            const ns = std.fmt.bufPrint(&nbuf, "{d}", .{idx}) catch "0";
+            const ns = std.mem.print(&nbuf, "{d}", .{idx}) catch "0";
             var mbuf: [32]u8 = undefined;
-            const ms = std.fmt.bufPrint(&mbuf, "{d}", .{mem}) catch "0";
+            const ms = std.mem.print(&mbuf, "{d}", .{mem}) catch "0";
             var cbuf: [32]u8 = undefined;
-            const cs = std.fmt.bufPrint(&cbuf, "{d}", .{cpu}) catch "0";
+            const cs = std.mem.print(&cbuf, "{d}", .{cpu}) catch "0";
             try items.appendSlice(allocator, "{\"index\":");
             try items.appendSlice(allocator, ns);
             try items.appendSlice(allocator, ",\"name\":");
@@ -839,7 +839,7 @@ fn cmdList(allocator: std.mem.Allocator, conn: *transport.Connection) !void {
             try items.append(allocator, '}');
         } else {
             var buf: [256]u8 = undefined;
-            const line = try std.fmt.bufPrint(&buf, "[{d}] {s}  status={s}  mem={d}MB  cpu={d}\n", .{ idx, name, status, mem, cpu });
+            const line = try std.mem.print(&buf, "[{d}] {s}  status={s}  mem={d}MB  cpu={d}\n", .{ idx, name, status, mem, cpu });
             fdWrite(c.STDOUT_FILENO, line);
         }
         idx += 1;
@@ -847,7 +847,7 @@ fn cmdList(allocator: std.mem.Allocator, conn: *transport.Connection) !void {
 
     if (wantsJson()) {
         var tbuf: [32]u8 = undefined;
-        const ts = std.fmt.bufPrint(&tbuf, "{d}", .{idx}) catch "0";
+        const ts = std.mem.print(&tbuf, "{d}", .{idx}) catch "0";
         try items.appendSlice(allocator, "],\"total\":");
         try items.appendSlice(allocator, ts);
         try items.appendSlice(allocator, "}\n");
@@ -870,7 +870,7 @@ fn cmdPower(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usiz
     // read-then-toggle, which previously had a TOCTOU window that could invert
     // intent when two ops raced.
     var path_buf: [32]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/{s}", .{ idx, action });
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/{s}", .{ idx, action });
     const resp = try sendRequest(allocator, conn, "POST", path, null);
     defer allocator.free(resp);
     // Anything other than the success token "ok" is a failure: "invalid"/
@@ -879,46 +879,46 @@ fn cmdPower(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usiz
     // already turned into exit 1 by sendRequest; this catches the plain tokens.
     if (!std.mem.eql(u8, std.mem.trim(u8, resp, " \r\n\t"), "ok")) {
         var ebuf: [200]u8 = undefined;
-        const em = std.fmt.bufPrint(&ebuf, "Error: {s} failed for VM [{d}]: {s}\n", .{ action, idx, resp }) catch "Error: power op failed\n";
+        const em = std.mem.print(&ebuf, "Error: {s} failed for VM [{d}]: {s}\n", .{ action, idx, resp }) catch "Error: power op failed\n";
         fdWrite(c.STDERR_FILENO, em);
         exitFail();
     }
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "{s} VM [{d}]: {s}\n", .{ action, idx, resp });
+    const line = try std.mem.print(&buf, "{s} VM [{d}]: {s}\n", .{ action, idx, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 fn cmdLinkedClone(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize) !void {
     var path_buf: [32]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/clone", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/clone", .{idx});
     const resp = try sendRequest(allocator, conn, "POST", path, "linked=1");
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "linked-clone VM [{d}]: {s}\n", .{ idx, resp });
+    const line = try std.mem.print(&buf, "linked-clone VM [{d}]: {s}\n", .{ idx, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 /// Grow a VM's primary disk to `new_gb` GiB (POST /api/vms/<id>/disk/resize).
 fn cmdResize(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, new_gb: []const u8) !void {
     var path_buf: [40]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/disk/resize", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/disk/resize", .{idx});
     var body_buf: [32]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "size={s}", .{new_gb});
+    const body = try std.mem.print(&body_buf, "size={s}", .{new_gb});
     const resp = try sendRequest(allocator, conn, "POST", path, body);
     defer allocator.free(resp);
     var buf: [128]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "resize VM [{d}] -> {s} GB: {s}\n", .{ idx, new_gb, resp });
+    const line = try std.mem.print(&buf, "resize VM [{d}] -> {s} GB: {s}\n", .{ idx, new_gb, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 /// GET /api/vms/<idx><suffix-fmt> and print "<label> [<idx>]: <resp>".
 fn cmdSimpleGet(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, comptime path_fmt: []const u8, label: []const u8) !void {
     var path_buf: [48]u8 = undefined;
-    const url = try std.fmt.bufPrint(&path_buf, path_fmt, .{idx});
+    const url = try std.mem.print(&path_buf, path_fmt, .{idx});
     const resp = try sendRequest(allocator, conn, "GET", url, null);
     defer allocator.free(resp);
     var b: [640]u8 = undefined;
-    fdWrite(c.STDOUT_FILENO, std.fmt.bufPrint(&b, "{s} [{d}]: {s}\n", .{ label, idx, resp }) catch "ok\n");
+    fdWrite(c.STDOUT_FILENO, std.mem.print(&b, "{s} [{d}]: {s}\n", .{ label, idx, resp }) catch "ok\n");
 }
 
 /// Create a VM from a catalog template slug (POST /api/vms/quickstart/<slug>).
@@ -926,58 +926,58 @@ fn cmdQuickstart(allocator: std.mem.Allocator, conn: *transport.Connection, slug
     var path_buf: [96]u8 = undefined;
     var enc_buf: [128]u8 = undefined;
     const enc = try urlencode.percentEncode(&enc_buf, slug);
-    const url = try std.fmt.bufPrint(&path_buf, "/api/vms/quickstart/{s}", .{enc});
+    const url = try std.mem.print(&path_buf, "/api/vms/quickstart/{s}", .{enc});
     const resp = try sendRequest(allocator, conn, "POST", url, "");
     defer allocator.free(resp);
     var b: [128]u8 = undefined;
-    fdWrite(c.STDOUT_FILENO, std.fmt.bufPrint(&b, "quickstart {s}: {s}\n", .{ slug, resp }) catch "ok\n");
+    fdWrite(c.STDOUT_FILENO, std.mem.print(&b, "quickstart {s}: {s}\n", .{ slug, resp }) catch "ok\n");
 }
 
 /// POST to /api/vms/<idx><suffix> with no body and print "<label> VM [idx]: <resp>".
 fn cmdSimplePost(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, suffix: []const u8, label: []const u8) !void {
     var path_buf: [48]u8 = undefined;
-    const url = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}{s}", .{ idx, suffix });
+    const url = try std.mem.print(&path_buf, "/api/vms/{d}{s}", .{ idx, suffix });
     const resp = try sendRequest(allocator, conn, "POST", url, "");
     defer allocator.free(resp);
     var b: [128]u8 = undefined;
-    fdWrite(c.STDOUT_FILENO, std.fmt.bufPrint(&b, "{s} VM [{d}]: {s}\n", .{ label, idx, resp }) catch "ok\n");
+    fdWrite(c.STDOUT_FILENO, std.mem.print(&b, "{s} VM [{d}]: {s}\n", .{ label, idx, resp }) catch "ok\n");
 }
 
 /// Change (path != null) or eject (path == null) the VM's CD/ISO.
 fn cmdCdrom(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, path: ?[]const u8) !void {
     var path_buf: [40]u8 = undefined;
     if (path) |p| {
-        const url = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/cdrom", .{idx});
+        const url = try std.mem.print(&path_buf, "/api/vms/{d}/cdrom", .{idx});
         var enc_buf: [vm.MAX_PATH * 3]u8 = undefined;
         const enc = try urlencode.percentEncode(&enc_buf, p);
         var body_buf: [vm.MAX_PATH * 3 + 8]u8 = undefined;
-        const body = try std.fmt.bufPrint(&body_buf, "path={s}", .{enc});
+        const body = try std.mem.print(&body_buf, "path={s}", .{enc});
         const resp = try sendRequest(allocator, conn, "POST", url, body);
         defer allocator.free(resp);
         var b: [128]u8 = undefined;
-        fdWrite(c.STDOUT_FILENO, std.fmt.bufPrint(&b, "cd VM [{d}] -> {s}: {s}\n", .{ idx, p, resp }) catch "cd\n");
+        fdWrite(c.STDOUT_FILENO, std.mem.print(&b, "cd VM [{d}] -> {s}: {s}\n", .{ idx, p, resp }) catch "cd\n");
     } else {
-        const url = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/cdrom/eject", .{idx});
+        const url = try std.mem.print(&path_buf, "/api/vms/{d}/cdrom/eject", .{idx});
         const resp = try sendRequest(allocator, conn, "POST", url, "");
         defer allocator.free(resp);
         var b: [96]u8 = undefined;
-        fdWrite(c.STDOUT_FILENO, std.fmt.bufPrint(&b, "eject VM [{d}]: {s}\n", .{ idx, resp }) catch "eject\n");
+        fdWrite(c.STDOUT_FILENO, std.mem.print(&b, "eject VM [{d}]: {s}\n", .{ idx, resp }) catch "eject\n");
     }
 }
 
 fn cmdRename(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, new_name: []const u8) !void {
     var path_buf: [32]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/rename", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/rename", .{idx});
     // Percent-encode the name so values containing &, =, %, +, or spaces reach
     // the daemon intact (it URL-decodes form values, exactly like the web UI).
     var name_enc_buf: [vm.MAX_NAME * 3]u8 = undefined;
     const enc_name = try urlencode.percentEncode(&name_enc_buf, new_name);
     var body_buf: [vm.MAX_NAME * 3 + 16]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "name={s}", .{enc_name});
+    const body = try std.mem.print(&body_buf, "name={s}", .{enc_name});
     const resp = try sendRequest(allocator, conn, "POST", path, body);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "rename VM [{d}] -> {s}: {s}\n", .{ idx, new_name, resp });
+    const line = try std.mem.print(&buf, "rename VM [{d}] -> {s}: {s}\n", .{ idx, new_name, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
@@ -1002,15 +1002,15 @@ fn isSettableField(field: []const u8) bool {
 /// changed and the rest are untouched. The field is allowlisted by the caller.
 fn cmdSet(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, field: []const u8, value: []const u8) !void {
     var path_buf: [48]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}", .{idx});
     var val_enc_buf: [768]u8 = undefined;
     const enc = try urlencode.percentEncode(&val_enc_buf, value);
     var body_buf: [832]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "{s}={s}", .{ field, enc });
+    const body = try std.mem.print(&body_buf, "{s}={s}", .{ field, enc });
     const resp = try sendRequest(allocator, conn, "POST", path, body);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "set VM [{d}] {s}={s}: {s}\n", .{ idx, field, value, resp });
+    const line = try std.mem.print(&buf, "set VM [{d}] {s}={s}: {s}\n", .{ idx, field, value, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
@@ -1020,18 +1020,18 @@ fn cmdSet(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize,
 fn cmdMigrate(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, host: []const u8, port: []const u8) !void {
     // port was validated as 1-65535 client-side in validateArgs (fail-fast, exit 2).
     var path_buf: [48]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/migrate", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/migrate", .{idx});
     // dest=tcp:<host>:<port>, percent-encoded so the daemon's URL-decode rebuilds it.
     var dest_buf: [320]u8 = undefined;
-    const dest = try std.fmt.bufPrint(&dest_buf, "tcp:{s}:{s}", .{ host, port });
+    const dest = try std.mem.print(&dest_buf, "tcp:{s}:{s}", .{ host, port });
     var enc_buf: [960]u8 = undefined;
     const enc = try urlencode.percentEncode(&enc_buf, dest);
     var body_buf: [1024]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "dest={s}", .{enc});
+    const body = try std.mem.print(&body_buf, "dest={s}", .{enc});
     const resp = try sendRequest(allocator, conn, "POST", path, body);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "migrate VM [{d}] -> {s}: {s}\n", .{ idx, dest, resp });
+    const line = try std.mem.print(&buf, "migrate VM [{d}] -> {s}: {s}\n", .{ idx, dest, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
@@ -1043,11 +1043,11 @@ fn cmdCreate(allocator: std.mem.Allocator, conn: *transport.Connection, name: []
     var name_enc_buf: [vm.MAX_NAME * 3]u8 = undefined;
     const enc_name = try urlencode.percentEncode(&name_enc_buf, name);
     var body_buf: [vm.MAX_NAME * 3 + 64]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "name={s}&mem={s}&cpu={s}&disk={s}", .{ enc_name, mem, cpu, disk });
+    const body = try std.mem.print(&body_buf, "name={s}&mem={s}&cpu={s}&disk={s}", .{ enc_name, mem, cpu, disk });
     const resp = try sendRequest(allocator, conn, "POST", "/api/vms", body);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "create {s}: {s}\n", .{ name, resp });
+    const line = try std.mem.print(&buf, "create {s}: {s}\n", .{ name, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
@@ -1057,22 +1057,22 @@ fn cmdImport(allocator: std.mem.Allocator, conn: *transport.Connection, disk_pat
     var path_enc_buf: [vm.MAX_PATH * 3]u8 = undefined;
     const enc_path = try urlencode.percentEncode(&path_enc_buf, disk_path);
     var body_buf: [vm.MAX_PATH * 3 + 16]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "path={s}", .{enc_path});
+    const body = try std.mem.print(&body_buf, "path={s}", .{enc_path});
     const resp = try sendRequest(allocator, conn, "POST", "/api/vms/import", body);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "import {s}: {s}\n", .{ disk_path, resp });
+    const line = try std.mem.print(&buf, "import {s}: {s}\n", .{ disk_path, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 fn cmdExport(conn: *transport.Connection, idx: usize) !void {
     var path_buf: [32]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/export", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/export", .{idx});
     // The response body is the OVA tarball (binary, far larger than any
     // in-memory buffer). Stream it straight to the file: the buffered request
     // path caps the body at its caller buffer and would silently truncate.
     var fn_buf: [64]u8 = undefined;
-    const fname = try std.fmt.bufPrintZ(&fn_buf, "vm-{d}.ova", .{idx});
+    const fname = try std.mem.printSentinel(&fn_buf, "vm-{d}.ova", .{idx}, 0);
     const fd = std.c.open(fname, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, @as(c.mode_t, 0o644));
     if (fd < 0) {
         fdWrite(c.STDERR_FILENO, "Error: could not create output file\n");
@@ -1084,18 +1084,18 @@ fn cmdExport(conn: *transport.Connection, idx: usize) !void {
         // not mistake a failed export for a valid OVA.
         _ = std.c.unlink(fname.ptr);
         var ebuf: [160]u8 = undefined;
-        const em = std.fmt.bufPrint(&ebuf, "Error: export failed for VM [{d}]: {s}\n", .{ idx, @errorName(e) }) catch "Error: export failed\n";
+        const em = std.mem.print(&ebuf, "Error: export failed for VM [{d}]: {s}\n", .{ idx, @errorName(e) }) catch "Error: export failed\n";
         fdWrite(c.STDERR_FILENO, em);
         exitFail();
     };
     var buf: [128]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "export VM [{d}]: wrote {d} bytes to {s}\n", .{ idx, written, fname });
+    const line = try std.mem.print(&buf, "export VM [{d}]: wrote {d} bytes to {s}\n", .{ idx, written, fname });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 fn cmdSnapshotList(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize) !void {
     var path_buf: [48]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/snapshots", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/snapshots", .{idx});
     const resp = try sendRequest(allocator, conn, "GET", path, null);
     defer allocator.free(resp);
     if (resp.len == 0 or std.mem.eql(u8, resp, "(none)")) {
@@ -1109,7 +1109,7 @@ fn cmdSnapshotList(allocator: std.mem.Allocator, conn: *transport.Connection, id
 /// GET a VM's detail object and print a readable summary.
 fn cmdInfo(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize) !void {
     var path_buf: [48]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}", .{idx});
     const obj = try sendRequest(allocator, conn, "GET", path, null);
     defer allocator.free(obj);
     const name = extractJsonString(obj, "name") orelse "?";
@@ -1120,7 +1120,7 @@ fn cmdInfo(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize
     const cpu = extractJsonInt(obj, "cpu") orelse 0;
     const disk = extractJsonInt(obj, "disk") orelse 0;
     var buf: [512]u8 = undefined;
-    const out = try std.fmt.bufPrint(&buf, "VM [{d}] {s}\n  Status:  {s}\n  Guest:   {s}\n  Memory:  {d} MB\n  CPU:     {d} cores\n  Disk:    {d} GB\n  Network: {s}\n", .{ idx, name, status, os, mem, cpu, disk, net });
+    const out = try std.mem.print(&buf, "VM [{d}] {s}\n  Status:  {s}\n  Guest:   {s}\n  Memory:  {d} MB\n  CPU:     {d} cores\n  Disk:    {d} GB\n  Network: {s}\n", .{ idx, name, status, os, mem, cpu, disk, net });
     fdWrite(c.STDOUT_FILENO, out);
 }
 
@@ -1128,7 +1128,7 @@ fn cmdInfo(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize
 /// "start err" from the CLI without opening the web UI.
 fn cmdLog(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize) !void {
     var path_buf: [48]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, "/api/vms/{d}/log", .{idx});
+    const path = try std.mem.print(&path_buf, "/api/vms/{d}/log", .{idx});
     const resp = try sendRequest(allocator, conn, "GET", path, null);
     defer allocator.free(resp);
     if (resp.len == 0) {
@@ -1149,48 +1149,48 @@ fn cmdSnapshotOp(allocator: std.mem.Allocator, conn: *transport.Connection, idx:
         "/api/vms/{d}/snapshots/revert"
     else
         "/api/vms/{d}/snapshots/delete";
-    const path = try std.fmt.bufPrint(&path_buf, path_fmt, .{idx});
+    const path = try std.mem.print(&path_buf, path_fmt, .{idx});
     // Percent-encode the tag so the daemon's URL-decode reproduces it exactly.
     var tag_enc_buf: [768]u8 = undefined;
     const enc_tag = try urlencode.percentEncode(&tag_enc_buf, tag);
     var body_buf: [800]u8 = undefined;
-    const body = try std.fmt.bufPrint(&body_buf, "tag={s}", .{enc_tag});
+    const body = try std.mem.print(&body_buf, "tag={s}", .{enc_tag});
     const resp = try sendRequest(allocator, conn, "POST", path, body);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "snapshot " ++ action ++ " [{d}] '{s}': {s}\n", .{ idx, tag, resp });
+    const line = try std.mem.print(&buf, "snapshot " ++ action ++ " [{d}] '{s}': {s}\n", .{ idx, tag, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 /// Generic POST to /api/vms/{idx}/{action} with no body.
 fn cmdSimple(allocator: std.mem.Allocator, conn: *transport.Connection, idx: usize, comptime path_fmt: []const u8, action: []const u8) !void {
     var path_buf: [48]u8 = undefined;
-    const path = try std.fmt.bufPrint(&path_buf, path_fmt, .{idx});
+    const path = try std.mem.print(&path_buf, path_fmt, .{idx});
     const resp = try sendRequest(allocator, conn, "POST", path, null);
     defer allocator.free(resp);
     var buf: [256]u8 = undefined;
-    const line = try std.fmt.bufPrint(&buf, "{s} VM [{d}]: {s}\n", .{ action, idx, resp });
+    const line = try std.mem.print(&buf, "{s} VM [{d}]: {s}\n", .{ action, idx, resp });
     fdWrite(c.STDOUT_FILENO, line);
 }
 
 /// Extract a quoted string value from a JSON object snippet.
 fn extractJsonString(obj: []const u8, key: []const u8) ?[]const u8 {
     var search_buf: [64]u8 = undefined;
-    const pat = std.fmt.bufPrint(&search_buf, "\"{s}\":\"", .{key}) catch return null;
-    const start = std.mem.indexOf(u8, obj, pat) orelse return null;
+    const pat = std.mem.print(&search_buf, "\"{s}\":\"", .{key}) catch return null;
+    const start = std.mem.find(u8, obj, pat) orelse return null;
     const val_start = start + pat.len;
-    const val_end = std.mem.indexOfScalar(u8, obj[val_start..], '"') orelse return null;
+    const val_end = std.mem.findScalar(u8, obj[val_start..], '"') orelse return null;
     return obj[val_start .. val_start + val_end];
 }
 
 /// Extract an integer value from a JSON object snippet.
 fn extractJsonInt(obj: []const u8, key: []const u8) ?usize {
     var search_buf: [64]u8 = undefined;
-    const pat = std.fmt.bufPrint(&search_buf, "\"{s}\":", .{key}) catch return null;
-    const start = std.mem.indexOf(u8, obj, pat) orelse return null;
+    const pat = std.mem.print(&search_buf, "\"{s}\":", .{key}) catch return null;
+    const start = std.mem.find(u8, obj, pat) orelse return null;
     const val_start = start + pat.len;
-    const val_end = std.mem.indexOfScalar(u8, obj[val_start..], ',') orelse
-        std.mem.indexOfScalar(u8, obj[val_start..], '}') orelse obj.len - val_start;
+    const val_end = std.mem.findScalar(u8, obj[val_start..], ',') orelse
+        std.mem.findScalar(u8, obj[val_start..], '}') orelse obj.len - val_start;
     return std.fmt.parseInt(usize, obj[val_start..][0..val_end], 10) catch null;
 }
 
@@ -1341,13 +1341,13 @@ test "fuzz: countVmNameMatches never panics on random input" {
 }
 
 test "VM name lookup matches escaped and maximum-length names" {
-    const names = [_][]const u8{ "Test\"VM", "folder\\guest", "guest\tname", "a" ** vm.MAX_NAME, "\\" ** vm.MAX_NAME };
+    const names = [_][]const u8{ "Test\"VM", "folder\\guest", "guest\tname", &@as([vm.MAX_NAME:0]u8, @splat('a')), &@as([vm.MAX_NAME:0]u8, @splat('\\')) };
     for (names) |name| {
         var escaped_buf: [vm.MAX_NAME * 6]u8 = undefined;
         const escaped = @import("httpresp.zig").jsonEscape(&escaped_buf, name);
         try std.testing.expect(!escaped.truncated);
         var json_buf: [vm.MAX_NAME * 12 + 128]u8 = undefined;
-        const json = try std.fmt.bufPrint(&json_buf, "[{{\"idx\":7,\"name\":\"{s}\"}},{{\"idx\":9,\"name\":\"{s}\"}}]", .{ escaped.escaped, escaped.escaped });
+        const json = try std.mem.print(&json_buf, "[{{\"idx\":7,\"name\":\"{s}\"}},{{\"idx\":9,\"name\":\"{s}\"}}]", .{ escaped.escaped, escaped.escaped });
         try std.testing.expectEqual(@as(?usize, 7), findVmIdxInJson(json, name));
         try std.testing.expectEqual(@as(usize, 2), countVmNameMatches(json, name));
     }
@@ -1516,7 +1516,7 @@ test "isSettableField: allowlist and help text cannot drift" {
     // rejects: otherwise the diagnostic lies.
     for (SETTABLE_FIELDS) |f| {
         try std.testing.expect(isSettableField(f)); // gate accepts every entry
-        try std.testing.expect(std.mem.indexOf(u8, SETTABLE_FIELDS_HELP, f) != null);
+        try std.testing.expect(std.mem.find(u8, SETTABLE_FIELDS_HELP, f) != null);
     }
     // Walk the comma-separated help text; each named field must be gated.
     var it = std.mem.tokenizeAny(u8, SETTABLE_FIELDS_HELP, ", ");

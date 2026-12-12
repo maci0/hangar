@@ -17,7 +17,7 @@ pub const API_KEY: []const u8 = transport.DEFAULT_API_KEY;
 /// The configured custom key. `token_len == 0` means loopback mode (no custom
 /// key set): the daemon binds loopback only and accepts the built-in default.
 /// Written once at startup from KV_API_KEY (and by tests).
-pub var token: [64]u8 = [_]u8{0} ** 64;
+pub var token: [64]u8 = @splat(0);
 pub var token_len: usize = 0;
 
 /// True when a custom key is configured (daemon intentionally exposed).
@@ -45,9 +45,9 @@ pub fn secretEql(a: []const u8, b: []const u8) bool {
 /// names the loopback interface. Shared by the Host-header gate and the WS
 /// Origin gate so the two allowlists cannot drift.
 fn isLoopbackHost(host_port: []const u8) bool {
-    const addr = if (std.mem.lastIndexOfScalar(u8, host_port, ']')) |rb|
+    const addr = if (std.mem.findScalarLast(u8, host_port, ']')) |rb|
         host_port[0 .. rb + 1]
-    else if (std.mem.indexOfScalar(u8, host_port, ':')) |colon|
+    else if (std.mem.findScalar(u8, host_port, ':')) |colon|
         host_port[0..colon]
     else
         host_port;
@@ -63,7 +63,7 @@ fn isLoopbackHost(host_port: []const u8) bool {
 /// control, so the check is skipped.
 pub fn hostHeaderOk(req: []const u8) bool {
     if (token_len > 0) return true; // exposed mode: secret key gates access
-    const hdr_end = std.mem.indexOf(u8, req, "\r\n\r\n") orelse req.len;
+    const hdr_end = std.mem.find(u8, req, "\r\n\r\n") orelse req.len;
     const host = httpreq.findHeader(req[0..hdr_end], "Host: ") orelse return false;
     return isLoopbackHost(host);
 }
@@ -71,7 +71,7 @@ pub fn hostHeaderOk(req: []const u8) bool {
 /// True if the request carries a valid `X-API-Key` (custom token if set, else
 /// the built-in default).
 pub fn checkAuth(req: []const u8) bool {
-    const hdr_end = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return false;
+    const hdr_end = std.mem.find(u8, req, "\r\n\r\n") orelse return false;
     const headers = req[0..hdr_end];
     const provided = httpreq.findHeader(headers, "X-API-Key: ") orelse return false;
     const expected = if (token_len > 0) token[0..token_len] else API_KEY;
@@ -113,7 +113,7 @@ pub fn isAuthExempt(method_get: bool, path: []const u8) bool {
     if (std.mem.eql(u8, path, "/api/catalog")) return true;
     if (std.mem.eql(u8, path, "/api/networks")) return true;
     if (std.mem.startsWith(u8, path, "/api/vms/")) {
-        const p = if (std.mem.indexOfScalar(u8, path, '?')) |q| path[0..q] else path;
+        const p = if (std.mem.findScalar(u8, path, '?')) |q| path[0..q] else path;
         if (std.mem.endsWith(u8, p, "/disk2/download")) return false;
         if (std.mem.endsWith(u8, p, "/framebuffer")) return false;
         if (std.mem.endsWith(u8, p, "/migrate")) return false;
@@ -132,14 +132,14 @@ pub fn isAuthExempt(method_get: bool, path: []const u8) bool {
 /// (non-browser clients: the CLI, curl, native viewers) is allowed; only a
 /// present-and-foreign Origin is rejected.
 pub fn wsOriginOk(req: []const u8) bool {
-    const hdr_end = std.mem.indexOf(u8, req, "\r\n\r\n") orelse req.len;
+    const hdr_end = std.mem.find(u8, req, "\r\n\r\n") orelse req.len;
     // Accept "Origin:" with or without the optional space (RFC 7230 OWS).
     const origin_raw = httpreq.findHeader(req[0..hdr_end], "Origin:") orelse return true; // no Origin: non-browser
     const origin = std.mem.trim(u8, origin_raw, " \t");
     // Strip scheme.
-    const after_scheme = if (std.mem.indexOf(u8, origin, "://")) |s| origin[s + 3 ..] else return false;
+    const after_scheme = if (std.mem.find(u8, origin, "://")) |s| origin[s + 3 ..] else return false;
     // Host[:port], take up to the first '/' if any.
-    const host_port = if (std.mem.indexOfScalar(u8, after_scheme, '/')) |sl| after_scheme[0..sl] else after_scheme;
+    const host_port = if (std.mem.findScalar(u8, after_scheme, '/')) |sl| after_scheme[0..sl] else after_scheme;
     return isLoopbackHost(host_port);
 }
 
@@ -150,14 +150,14 @@ pub fn wsOriginOk(req: []const u8) bool {
 pub fn wsAuthOk(conn: c.fd_t, req: []const u8, route: []const u8) bool {
     if (!wsOriginOk(req)) {
         var ob: [64]u8 = undefined;
-        wlog.logWarn(std.fmt.bufPrint(&ob, "ws origin rejected: GET {s}", .{route}) catch "ws origin rejected");
+        wlog.logWarn(std.mem.print(&ob, "ws origin rejected: GET {s}", .{route}) catch "ws origin rejected");
         httpresp.writeHttpResponse(conn, httpresp.HTTP_FORBIDDEN, "application/json; charset=utf-8", "{\"error\":\"forbidden origin\"}");
         return false;
     }
     if (token_len == 0) return true;
     if (checkAuth(req)) return true;
     var buf: [64]u8 = undefined;
-    const msg = std.fmt.bufPrint(&buf, "auth rejected: GET {s}", .{route}) catch "auth rejected: GET /ws";
+    const msg = std.mem.print(&buf, "auth rejected: GET {s}", .{route}) catch "auth rejected: GET /ws";
     wlog.logWarn(msg);
     httpresp.writeHttpResponse(conn, httpresp.HTTP_UNAUTHORIZED, "application/json; charset=utf-8", "{\"error\":\"auth required\"}");
     return false;
@@ -168,9 +168,9 @@ pub fn wsAuthOk(conn: c.fd_t, req: []const u8, route: []const u8) bool {
 test "auth: validApiKey bounds + character class" {
     try std.testing.expect(validApiKey("hangar"));
     try std.testing.expect(validApiKey("S3cr3t-Key_With.Symbols!~"));
-    try std.testing.expect(validApiKey("x" ** 64));
+    try std.testing.expect(validApiKey(&@as([64:0]u8, @splat('x'))));
     try std.testing.expect(!validApiKey(""));
-    try std.testing.expect(!validApiKey("x" ** 65));
+    try std.testing.expect(!validApiKey(&@as([65:0]u8, @splat('x'))));
     try std.testing.expect(!validApiKey("secret\n"));
     try std.testing.expect(!validApiKey("two words"));
     try std.testing.expect(!validApiKey("café"));

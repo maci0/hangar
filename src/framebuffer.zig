@@ -68,7 +68,7 @@ pub fn render(idx: usize, out: []u8) []const u8 {
         const copy_size = @min(pixel_size, out.len - 54);
         if (pixel_size > out.len - 54) {
             var wb: [128]u8 = undefined;
-            warn(std.fmt.bufPrint(&wb, "VNC framebuffer {d}x{d} ({d} bytes) truncated to {d} bytes", .{ fw, fh, pixel_size, out.len - 54 }) catch "VNC framebuffer truncated");
+            warn(std.mem.print(&wb, "VNC framebuffer {d}x{d} ({d} bytes) truncated to {d} bytes", .{ fw, fh, pixel_size, out.len - 54 }) catch "VNC framebuffer truncated");
         }
         const file_size: u32 = @intCast(54 + copy_size);
 

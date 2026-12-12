@@ -143,7 +143,7 @@ pub fn vnc(conn: c.fd_t, req: []const u8) !void {
         _ = c.close(vnc_fd);
         if (waited_ms >= 4000) {
             var wb: [96]u8 = undefined;
-            logWarn(std.fmt.bufPrint(&wb, "ws/vnc: connect failed vm[{d}] port={d}", .{ idx, vnc_port }) catch "ws/vnc: connect failed");
+            logWarn(std.mem.print(&wb, "ws/vnc: connect failed vm[{d}] port={d}", .{ idx, vnc_port }) catch "ws/vnc: connect failed");
             try ws.writeClose(conn);
             return;
         }
@@ -205,7 +205,7 @@ pub fn spice(conn: c.fd_t, req: []const u8) !void {
         _ = c.close(spice_fd);
         if (waited_ms >= 4000) {
             var wb: [96]u8 = undefined;
-            logWarn(std.fmt.bufPrint(&wb, "ws/spice: connect failed vm[{d}] port={d}", .{ idx, spice_port }) catch "ws/spice: connect failed");
+            logWarn(std.mem.print(&wb, "ws/spice: connect failed vm[{d}] port={d}", .{ idx, spice_port }) catch "ws/spice: connect failed");
             try ws.writeClose(conn);
             return;
         }
@@ -257,15 +257,16 @@ pub fn serialConsole(conn: c.fd_t, req: []const u8) !void {
 
     // Connect to the VM's serial Unix socket.
     var sock_buf: [256]u8 = undefined;
-    const sock_path = std.fmt.bufPrintZ(
+    const sock_path = std.mem.printSentinel(
         &sock_buf,
         "/tmp/hangar-serial-{s}.sock",
         .{vm_name_buf[0..vm_name.len]},
+        0,
     ) catch return;
 
     const serial = usock.UnixStream.connect(sock_path) catch {
         var wb: [128]u8 = undefined;
-        logWarn(std.fmt.bufPrint(&wb, "ws/serial: connect failed vm[{d}] sock={s}", .{ idx, sock_path }) catch "ws/serial: connect failed");
+        logWarn(std.mem.print(&wb, "ws/serial: connect failed vm[{d}] sock={s}", .{ idx, sock_path }) catch "ws/serial: connect failed");
         return;
     };
 

@@ -60,7 +60,7 @@ if ! [[ -x "$BINARY" ]]; then
 fi
 
 if [[ -z "$PORT" ]]; then
-    PORT="$(pick_port)"
+    PORT="$(set -e; pick_port)"
 fi
 TMP_HOME="$(mktemp -d)"
 TMP_CONFIG="$TMP_HOME/config"
@@ -124,7 +124,7 @@ expect_body() {
     local body
     for _ in $(seq 1 30); do
         body=$(curl -s --max-time 3 "$url" 2>/dev/null || echo "")
-        if echo "$body" | grep -qF "$needle"; then
+        if grep -qF -- "$needle" <<< "$body"; then
             echo "  PASS: $desc"
             PASS=$((PASS + 1))
             return
@@ -144,7 +144,7 @@ expect_post() {
     resp=$(curl -s -X POST --max-time 3 -w "\n%{http_code}" -H "X-API-Key: hangar" -d "$data" "$url" 2>/dev/null || printf "\n000")
     actual="${resp##*$'\n'}"
     body="${resp%$'\n'*}"
-    if [[ "$actual" = "200" ]] && echo "$body" | grep -qF "$expected_body"; then
+    if [[ "$actual" = "200" ]] && grep -qF -- "$expected_body" <<< "$body"; then
         echo "  PASS: $desc"
         PASS=$((PASS + 1))
     else

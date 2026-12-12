@@ -313,10 +313,10 @@ fn authClient(fd: c.fd_t) bool {
     var out: [128]u8 = undefined;
     const uid = c.getuid();
     var dec: [16]u8 = undefined;
-    const dec_s = std.fmt.bufPrint(&dec, "{d}", .{uid}) catch return false;
+    const dec_s = std.mem.print(&dec, "{d}", .{uid}) catch return false;
     var hexbuf: [32]u8 = undefined;
-    const hex_s = std.fmt.bufPrint(&hexbuf, "{x}", .{dec_s}) catch return false;
-    const auth = std.fmt.bufPrint(&out, "\x00AUTH EXTERNAL {s}\r\n", .{hex_s}) catch return false;
+    const hex_s = std.mem.print(&hexbuf, "{x}", .{dec_s}) catch return false;
+    const auth = std.mem.print(&out, "\x00AUTH EXTERNAL {s}\r\n", .{hex_s}) catch return false;
     if (!writeAllFd(fd, auth)) return false;
     const ok = readLine(fd, &line) orelse return false;
     if (!std.mem.startsWith(u8, ok, "OK")) return false;
@@ -373,7 +373,7 @@ pub const AuSplitter = struct {
             i = nal_off;
         }
         if (emitted_until > 0) {
-            std.mem.copyForwards(u8, self.buf[0 .. self.len - emitted_until], self.buf[emitted_until..self.len]);
+            @memmove(self.buf[0 .. self.len - emitted_until], self.buf[emitted_until..self.len]);
             self.len -= emitted_until;
         }
         return true;
@@ -416,7 +416,7 @@ pub const Session = struct {
     bitrate_kbps: u32 = 0,
     // Attached video clients (fan-out: one encoder, N viewers). Slots are
     // -1 when free; client_wmtx guards the array AND all WS writes to them.
-    clients: [MAX_VIDEO_CLIENTS]c.fd_t = [_]c.fd_t{-1} ** MAX_VIDEO_CLIENTS,
+    clients: [MAX_VIDEO_CLIENTS]c.fd_t = @splat(-1),
     client_count: u8 = 0,
     client_wmtx: sync.SpinMutex = .{},
     pump_running: bool = false,
@@ -430,7 +430,7 @@ const MAX_FB_BYTES: usize = 32 * 1024 * 1024; // 2896x2896 BGRX ceiling
 pub const MAX_VIDEO_CLIENTS: usize = 8;
 
 var sessions_mutex: sync.SpinMutex = .{};
-var sessions: [vm.MAX_VMS]?*Session = [_]?*Session{null} ** vm.MAX_VMS;
+var sessions: [vm.MAX_VMS]?*Session = @splat(null);
 
 fn registerSession(name: []const u8) ?*Session {
     sessions_mutex.lock();
@@ -531,7 +531,7 @@ pub fn attachThread(ctx: *AttachCtx) void {
                 continue;
             }
             var msg: [160]u8 = undefined;
-            wlog.logWarn(std.fmt.bufPrint(&msg, "dbusdisplay: attach failed vm=\"{s}\": {s}", .{ name, @errorName(e) }) catch "dbusdisplay: attach failed");
+            wlog.logWarn(std.mem.print(&msg, "dbusdisplay: attach failed vm=\"{s}\": {s}", .{ name, @errorName(e) }) catch "dbusdisplay: attach failed");
             return;
         };
         return; // listener served until EOF: normal detach
@@ -602,7 +602,7 @@ fn attach(sess: *Session) !void {
         if (h.msg_type == 3) {
             const fl = parseFields(rb[16..@min(16 + h.fields_len, got)]);
             var msg: [220]u8 = undefined;
-            wlog.logWarn(std.fmt.bufPrint(&msg, "dbusdisplay: RegisterListener error: {s}", .{fl.error_name[0..fl.error_name_len]}) catch "dbusdisplay: RegisterListener error");
+            wlog.logWarn(std.mem.print(&msg, "dbusdisplay: RegisterListener error: {s}", .{fl.error_name[0..fl.error_name_len]}) catch "dbusdisplay: RegisterListener error");
             return error.RegisterRejected;
         }
     }
@@ -613,7 +613,7 @@ fn attach(sess: *Session) !void {
     if (!authClient(lst)) return error.ListenerAuth;
     {
         var msg: [128]u8 = undefined;
-        wlog.logAt(.info, std.fmt.bufPrint(&msg, "dbusdisplay: attached vm=\"{s}\"", .{name}) catch "dbusdisplay: attached");
+        wlog.logAt(.info, std.mem.print(&msg, "dbusdisplay: attached vm=\"{s}\"", .{name}) catch "dbusdisplay: attached");
     }
     serveListener(lst, sess);
 }
@@ -757,10 +757,10 @@ fn startEncoder(sess: *Session, w: u32, h: u32) bool {
     defer sess.enc_mutex.unlock();
     if (sess.enc_pid >= 0) return true;
     var size_buf: [32]u8 = undefined;
-    const size = std.fmt.bufPrint(&size_buf, "{d}x{d}", .{ w, h }) catch return false;
+    const size = std.mem.print(&size_buf, "{d}x{d}", .{ w, h }) catch return false;
     var rate_buf: [16]u8 = undefined;
     const kbps = if (sess.bitrate_kbps == 0) 4000 else sess.bitrate_kbps;
-    const rate = std.fmt.bufPrint(&rate_buf, "{d}k", .{kbps}) catch return false;
+    const rate = std.mem.print(&rate_buf, "{d}k", .{kbps}) catch return false;
     const have_vaapi = blk: {
         const fd = c.open("/dev/dri/renderD128", .{ .ACCMODE = .RDWR });
         if (fd < 0) break :blk false;
@@ -780,7 +780,7 @@ fn startEncoder(sess: *Session, w: u32, h: u32) bool {
     sess.enc_in_pending = child.stdin_fd;
     sess.enc_out = child.stdout_fd;
     var msg: [128]u8 = undefined;
-    wlog.logAt(.info, std.fmt.bufPrint(&msg, "dbusdisplay: encoder started vm=\"{s}\" {d}x{d} {s}", .{ sess.nameSlice(), w, h, if (have_vaapi) "h264_vaapi" else "libx264" }) catch "dbusdisplay: encoder started");
+    wlog.logAt(.info, std.mem.print(&msg, "dbusdisplay: encoder started vm=\"{s}\" {d}x{d} {s}", .{ sess.nameSlice(), w, h, if (have_vaapi) "h264_vaapi" else "libx264" }) catch "dbusdisplay: encoder started");
     return true;
 }
 
@@ -1077,7 +1077,7 @@ fn serveListener(fd: c.fd_t, sess: *Session) void {
                     }
                 }
                 const extra_stored = if (acc_len > need) acc_len - need else 0;
-                if (extra_stored > 0) std.mem.copyForwards(u8, acc[0..extra_stored], acc[need .. need + extra_stored]);
+                if (extra_stored > 0) @memmove(acc[0..extra_stored], acc[need .. need + extra_stored]);
                 acc_len = extra_stored;
                 msg_have = msg_have - need;
                 head = null;
@@ -1086,7 +1086,7 @@ fn serveListener(fd: c.fd_t, sess: *Session) void {
                 if (now - window_start >= 5000) {
                     var msg: [192]u8 = undefined;
                     const fps10 = frames * 10000 / @max(1, now - window_start);
-                    wlog.logAt(.info, std.fmt.bufPrint(&msg, "dbusdisplay: vm=\"{s}\" frames={d} (~{d}.{d} fps) last={d}x{d}", .{ name, frames, fps10 / 10, fps10 % 10, last_w, last_h }) catch "dbusdisplay: cadence");
+                    wlog.logAt(.info, std.mem.print(&msg, "dbusdisplay: vm=\"{s}\" frames={d} (~{d}.{d} fps) last={d}x{d}", .{ name, frames, fps10 / 10, fps10 % 10, last_w, last_h }) catch "dbusdisplay: cadence");
                     frames = 0;
                     window_start = now;
                 }
@@ -1094,7 +1094,7 @@ fn serveListener(fd: c.fd_t, sess: *Session) void {
         }
     }
     var msg: [128]u8 = undefined;
-    wlog.logAt(.info, std.fmt.bufPrint(&msg, "dbusdisplay: detached vm=\"{s}\"", .{name}) catch "dbusdisplay: detached");
+    wlog.logAt(.info, std.mem.print(&msg, "dbusdisplay: detached vm=\"{s}\"", .{name}) catch "dbusdisplay: detached");
 }
 
 fn nowMs() u64 {
@@ -1173,7 +1173,7 @@ test "dbus: marshalRegisterListener parses back with member + unix_fds" {
 
 test "dbus: parseHead rejects junk" {
     try t.expect(parseHead("short") == null);
-    var bad: [16]u8 = [_]u8{0} ** 16;
+    var bad: [16]u8 = @splat(0);
     bad[0] = 'B'; // big-endian unsupported
     bad[3] = 1;
     try t.expect(parseHead(&bad) == null);
@@ -1210,7 +1210,7 @@ test "dbus: session registry prevents duplicates and releases" {
     unregisterSession(s2);
 }
 
-fn collectAu(list: *std.ArrayListUnmanaged(u8), au: []const u8, key: bool) bool {
+fn collectAu(list: *std.ArrayList(u8), au: []const u8, key: bool) bool {
     list.append(std.heap.page_allocator, if (key) @as(u8, 1) else 0) catch return false;
     list.append(std.heap.page_allocator, @intCast(au.len)) catch return false;
     return true;
@@ -1218,7 +1218,7 @@ fn collectAu(list: *std.ArrayListUnmanaged(u8), au: []const u8, key: bool) bool 
 
 test "dbus: AuSplitter groups NALs into access units with key detection" {
     // SPS(7) PPS(8) IDR(5) | non-IDR(1) | non-IDR(1)  → 3 AUs, first is key.
-    var stream: std.ArrayListUnmanaged(u8) = .empty;
+    var stream: std.ArrayList(u8) = .empty;
     defer stream.deinit(std.heap.page_allocator);
     const sc = [_]u8{ 0, 0, 0, 1 };
     for ([_]struct { typ: u8, len: u8 }{
@@ -1232,7 +1232,7 @@ test "dbus: AuSplitter groups NALs into access units with key detection" {
     }
     var buf: [4096]u8 = undefined;
     var sp = AuSplitter{ .buf = &buf };
-    var got: std.ArrayListUnmanaged(u8) = .empty;
+    var got: std.ArrayList(u8) = .empty;
     defer got.deinit(std.heap.page_allocator);
     // Feed in awkward 3-byte chunks to prove boundary independence.
     var off: usize = 0;
@@ -1252,7 +1252,7 @@ test "fuzz: AuSplitter never panics on random bytes" {
     const rnd = prng.random();
     var buf: [8192]u8 = undefined;
     var sp = AuSplitter{ .buf = &buf };
-    var sink: std.ArrayListUnmanaged(u8) = .empty;
+    var sink: std.ArrayList(u8) = .empty;
     defer sink.deinit(std.heap.page_allocator);
     var i: usize = 0;
     var chunk: [257]u8 = undefined;

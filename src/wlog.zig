@@ -20,7 +20,7 @@ pub fn beginRequest(req: []const u8) void {
     request_id = @atomicRmw(u64, &next_request_id, .Add, 1, .monotonic) +% 1;
     request_started = std.Io.Clock.awake.now(appio.io()).nanoseconds;
     request_is_post = std.mem.startsWith(u8, req, "POST ");
-    const end = std.mem.indexOfAny(u8, req, "?\r\n") orelse req.len;
+    const end = std.mem.findAny(u8, req, "?\r\n") orelse req.len;
     request_route_len = httpreq.requestLine(req[0..end], &request_route).len;
 }
 
@@ -38,7 +38,7 @@ pub fn logResponse(status: u16, sent: bool) void {
     if (request_id == 0 or (!request_is_post and status < 500 and sent)) return;
     const elapsed = @max(0, std.Io.Clock.awake.now(appio.io()).nanoseconds - request_started);
     var buf: [320]u8 = undefined;
-    const msg = std.fmt.bufPrint(&buf, "http_response status={d} duration_ms={d} sent={} request=[{s}]", .{
+    const msg = std.mem.print(&buf, "http_response status={d} duration_ms={d} sent={} request=[{s}]", .{
         status, @divTrunc(elapsed, std.time.ns_per_ms), sent, request_route[0..request_route_len],
     }) catch "http_response";
     logAt(if (status >= 500) .err else if (!sent or status >= 400) .warn else .info, msg);
@@ -68,7 +68,7 @@ pub const LogLevel = enum {
 
 /// Render one log line into `buf`: `[<epoch_seconds>] hangar <level>: <msg>\n`.
 fn formatLine(buf: *[LINE_MAX]u8, level: LogLevel, epoch: i64, msg: []const u8) []const u8 {
-    const head = std.fmt.bufPrint(buf, "[{d}] hangar {s}: ", .{ epoch, level.tag() }) catch unreachable;
+    const head = std.mem.print(buf, "[{d}] hangar {s}: ", .{ epoch, level.tag() }) catch unreachable;
     const len = @min(msg.len, buf.len - head.len - 1);
     @memcpy(buf[head.len .. head.len + len], msg[0..len]);
     buf[head.len + len] = '\n';
@@ -85,7 +85,7 @@ pub fn logAt(level: LogLevel, msg: []const u8) void {
     var buf: [LINE_MAX]u8 = undefined;
     var correlated: [448]u8 = undefined;
     const text = if (request_id != 0)
-        std.fmt.bufPrint(&correlated, "request_id={d} {s}", .{ request_id, msg[0..@min(msg.len, 400)] }) catch msg
+        std.mem.print(&correlated, "request_id={d} {s}", .{ request_id, msg[0..@min(msg.len, 400)] }) catch msg
     else
         msg;
     const line = formatLine(&buf, level, @intCast(ts.sec), text);
@@ -107,7 +107,7 @@ pub fn logWarn(msg: []const u8) void {
 /// `context` is an optional prefix (e.g. "liveness: "); pass "" for none.
 pub fn logSaveErr(context: []const u8, e: anyerror) void {
     var ebuf: [128]u8 = undefined;
-    logErr(std.fmt.bufPrint(&ebuf, "{s}persist.save failed: {s}", .{ context, @errorName(e) }) catch "persist.save failed");
+    logErr(std.mem.print(&ebuf, "{s}persist.save failed: {s}", .{ context, @errorName(e) }) catch "persist.save failed");
 }
 
 /// Log a request-handler failure with the underlying error name and the
@@ -116,7 +116,7 @@ pub fn logSaveErr(context: []const u8, e: anyerror) void {
 pub fn logReqErr(context: []const u8, e: anyerror, req: []const u8) void {
     var rl_buf: [128]u8 = undefined;
     var eb: [320]u8 = undefined;
-    logErr(std.fmt.bufPrint(&eb, "{s}: {s} [{s}]", .{ context, @errorName(e), httpreq.requestLine(req, &rl_buf) }) catch context);
+    logErr(std.mem.print(&eb, "{s}: {s} [{s}]", .{ context, @errorName(e), httpreq.requestLine(req, &rl_buf) }) catch context);
 }
 
 /// Copy untrusted text (a VM name, a QEMU reply, an argv value) into `out`,
@@ -136,7 +136,7 @@ pub fn logAudit(action: []const u8, vm_name: []const u8) void {
     var name_buf: [vm.MAX_NAME]u8 = undefined;
     const safe = sanitizeLogText(&name_buf, vm_name);
     var msg: [320]u8 = undefined;
-    logAt(.info, std.fmt.bufPrint(&msg, "audit: {s} vm=\"{s}\"", .{ action, safe }) catch action);
+    logAt(.info, std.mem.print(&msg, "audit: {s} vm=\"{s}\"", .{ action, safe }) catch action);
 }
 
 /// Log an error-level line for a failed destructive QMP/disk operation, with the
@@ -146,7 +146,7 @@ pub fn logOpErr(op: []const u8, e: anyerror, vm_name: []const u8) void {
     var name_buf: [vm.MAX_NAME]u8 = undefined;
     const safe = sanitizeLogText(&name_buf, vm_name);
     var msg: [320]u8 = undefined;
-    logErr(std.fmt.bufPrint(&msg, "{s} failed: {s} vm=\"{s}\"", .{ op, @errorName(e), safe }) catch op);
+    logErr(std.mem.print(&msg, "{s} failed: {s} vm=\"{s}\"", .{ op, @errorName(e), safe }) catch op);
 }
 
 // ── Tests ───────────────────────────────────────────────────────────
@@ -197,7 +197,7 @@ test "wlog fuzz: formatLine preserves headers across lengths and epochs" {
             var buf: [LINE_MAX]u8 = undefined;
             const line = formatLine(&buf, level, epoch, msg[0..len]);
             var prefix_buf: [64]u8 = undefined;
-            const prefix = try std.fmt.bufPrint(&prefix_buf, "[{d}] hangar {s}: ", .{ epoch, level.tag() });
+            const prefix = try std.mem.print(&prefix_buf, "[{d}] hangar {s}: ", .{ epoch, level.tag() });
             try std.testing.expect(std.mem.startsWith(u8, line, prefix));
             try std.testing.expectEqual(@min(LINE_MAX, prefix.len + len + 1), line.len);
             try std.testing.expectEqual(@as(u8, '\n'), line[line.len - 1]);

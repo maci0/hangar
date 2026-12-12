@@ -142,7 +142,7 @@ test "bgraToRgba: 2x2 pixel conversion with stride" {
         0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0, 0, 0, 0, // row 0
         0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0, 0, 0, 0, // row 1
     };
-    var dst = [_]u8{0} ** 16;
+    var dst: [16]u8 = @splat(0);
     bgraToRgba(&dst, &src, 2, 2, 12, 8);
     // Row 0, pixel 0: B=01,G=02,R=03,A=04 → R=03,G=02,B=01,A=04
     try std.testing.expectEqual(@as(u8, 3), dst[0]); // dst.R = src.R = 3
@@ -168,8 +168,8 @@ test "bgraToRgba: identity round-trip (apply twice = original)" {
     const rnd = prng.random();
     var src: [16 * 8 * 4]u8 = undefined;
     for (&src) |*b| b.* = rnd.int(u8);
-    var tmp = [_]u8{0} ** (16 * 8 * 4);
-    var dst = [_]u8{0} ** (16 * 8 * 4);
+    var tmp: [16 * 8 * 4]u8 = @splat(0);
+    var dst: [16 * 8 * 4]u8 = @splat(0);
     bgraToRgba(&tmp, &src, w, h, w * 4, w * 4);
     bgraToRgba(&dst, &tmp, w, h, w * 4, w * 4);
     // After two conversions, we should get the original back.

@@ -31,7 +31,7 @@ pub fn info(req: []const u8, out: []u8) []const u8 {
         disk_len = dp.len;
     }
     const di = qemu.diskInfo(disk_buf[0..disk_len], std.heap.page_allocator) orelse return "{\"error\":\"unavailable\"}";
-    return std.fmt.bufPrint(out, "{{\"virtual_bytes\":{d},\"actual_bytes\":{d}}}", .{ di.virtual_bytes, di.actual_bytes }) catch "{\"error\":\"render\"}";
+    return std.mem.print(out, "{{\"virtual_bytes\":{d},\"actual_bytes\":{d}}}", .{ di.virtual_bytes, di.actual_bytes }) catch "{\"error\":\"render\"}";
 }
 
 /// Compact the primary disk in place (qemu-img convert). Stopped VMs only;
@@ -126,5 +126,5 @@ test "disk: handlers reject a non-matching request" {
     try std.testing.expectEqualStrings("invalid", try compact("POST /api/other HTTP/1.1"));
     try std.testing.expectEqualStrings("invalid", try resize("POST /api/other HTTP/1.1"));
     var buf: [160]u8 = undefined;
-    try std.testing.expect(std.mem.indexOf(u8, info("GET /api/other HTTP/1.1", &buf), "error") != null);
+    try std.testing.expect(std.mem.find(u8, info("GET /api/other HTTP/1.1", &buf), "error") != null);
 }

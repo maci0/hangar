@@ -47,19 +47,19 @@ fn uploadErr(conn: c.fd_t, token: []const u8) void {
 /// Handles quoted (`filename="x"`) and unquoted (`filename=x`) forms. Returns ""
 /// when absent. The returned slice points into `part_headers`.
 fn parseUploadFilename(part_headers: []const u8) []const u8 {
-    if (std.mem.indexOf(u8, part_headers, "filename=\"")) |fn_start| {
+    if (std.mem.find(u8, part_headers, "filename=\"")) |fn_start| {
         const fn_val = part_headers[fn_start + "filename=\"".len ..];
-        if (std.mem.indexOfScalar(u8, fn_val, '"')) |fn_end| {
+        if (std.mem.findScalar(u8, fn_val, '"')) |fn_end| {
             if (fn_end > 0) return fn_val[0..fn_end];
         }
-    } else if (std.mem.indexOf(u8, part_headers, "filename=")) |fn_start| {
+    } else if (std.mem.find(u8, part_headers, "filename=")) |fn_start| {
         const fn_val = part_headers[fn_start + "filename=".len ..];
         var fn_end: usize = fn_val.len;
-        if (std.mem.indexOfScalar(u8, fn_val, ';')) |semi| fn_end = semi;
-        if (std.mem.indexOfScalar(u8, fn_val, '\r')) |cr| {
+        if (std.mem.findScalar(u8, fn_val, ';')) |semi| fn_end = semi;
+        if (std.mem.findScalar(u8, fn_val, '\r')) |cr| {
             if (cr < fn_end) fn_end = cr;
         }
-        if (std.mem.indexOfScalar(u8, fn_val, '\n')) |nl| {
+        if (std.mem.findScalar(u8, fn_val, '\n')) |nl| {
             if (nl < fn_end) fn_end = nl;
         }
         if (fn_end > 0) return std.mem.trimEnd(u8, fn_val[0..fn_end], " \t");
@@ -100,7 +100,7 @@ pub fn screenshot(conn: c.fd_t, req: []const u8) void {
     var ts: std.c.timespec = undefined;
     _ = std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts);
     var path_buf: [96]u8 = undefined;
-    const png_path = std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-shot-{d}-{d}.png", .{ std.c.getpid(), ts.nsec }) catch {
+    const png_path = std.mem.printSentinel(&path_buf, "/tmp/hangar-shot-{d}-{d}.png", .{ std.c.getpid(), ts.nsec }, 0) catch {
         writeHttpResponse(conn, HTTP_INTERNAL_ERROR, "application/json; charset=utf-8", "{\"error\":\"screenshot err\"}");
         return;
     };
@@ -147,7 +147,7 @@ pub fn screenshot(conn: c.fd_t, req: []const u8) void {
     if (c.lseek(fd, 0, 0) < 0) return;
 
     var hdr_buf: [256]u8 = undefined;
-    const headers = std.fmt.bufPrint(&hdr_buf, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nCache-Control: no-store\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{file_size}) catch return;
+    const headers = std.mem.print(&hdr_buf, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nCache-Control: no-store\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{file_size}) catch return;
     if (!writeAll(conn, headers.ptr, headers.len)) return;
     var sbuf: [65536]u8 = undefined;
     while (true) {
@@ -172,10 +172,10 @@ fn sendFileAttachment(conn: c.fd_t, fd: c.fd_t, filename: []const u8) !void {
     var fname_buf: [256]u8 = undefined;
     const safename = sanitizeHeaderValue(&fname_buf, filename);
     var cd_header: [512]u8 = undefined;
-    const cd = std.fmt.bufPrint(&cd_header, "attachment; filename=\"{s}\"", .{safename}) catch return;
+    const cd = std.mem.print(&cd_header, "attachment; filename=\"{s}\"", .{safename}) catch return;
 
     var hdr_buf: [1024]u8 = undefined;
-    const headers = std.fmt.bufPrint(
+    const headers = std.mem.print(
         &hdr_buf,
         "HTTP/1.1 200 OK\r\n" ++
             "Content-Type: application/octet-stream\r\n" ++
@@ -239,13 +239,13 @@ pub fn download(conn: c.fd_t, req: []const u8) !void {
     if (fd < 0) {
         var nb: [vm.MAX_NAME]u8 = undefined;
         var eb: [256]u8 = undefined;
-        logErr(std.fmt.bufPrint(&eb, "disk2 download: open failed vm=\"{s}\"", .{sanitizeLogText(&nb, name_buf[0..name_len])}) catch "disk2 download: open failed");
+        logErr(std.mem.print(&eb, "disk2 download: open failed vm=\"{s}\"", .{sanitizeLogText(&nb, name_buf[0..name_len])}) catch "disk2 download: open failed");
         writeHttpResponse(conn, HTTP_INTERNAL_ERROR, "application/json; charset=utf-8", "{\"error\":\"disk2 open failed\"}");
         return;
     }
     defer _ = c.close(fd);
 
-    const basename = std.fs.path.basename(std.mem.span(disk2_path));
+    const basename = std.Io.Dir.path.basename(std.mem.span(disk2_path));
     try sendFileAttachment(conn, fd, basename);
     logAudit("disk2 download", name_buf[0..name_len]);
 }
@@ -273,7 +273,7 @@ fn scanUploadPrefix(pb: []const u8, full_bd: []const u8, scan: *UploadScan) ?Upl
     const HDR_OVERLAP: usize = "\r\n\r\n".len - 1;
     if (scan.bd_pos == null) {
         const from = @min(scan.bd_from, pb.len);
-        if (std.mem.indexOf(u8, pb[from..], full_bd)) |off| scan.bd_pos = from + off;
+        if (std.mem.find(u8, pb[from..], full_bd)) |off| scan.bd_pos = from + off;
     }
     var found: ?UploadPrefix = null;
     if (scan.bd_pos) |fb| {
@@ -281,9 +281,9 @@ fn scanUploadPrefix(pb: []const u8, full_bd: []const u8, scan: *UploadScan) ?Upl
         if (p < pb.len and pb[p] == '\r') p += 1;
         if (p < pb.len and pb[p] == '\n') p += 1;
         const hfrom = @min(@max(scan.hdr_from, p), pb.len);
-        if (std.mem.indexOf(u8, pb[hfrom..], "\r\n\r\n")) |phe| {
+        if (std.mem.find(u8, pb[hfrom..], "\r\n\r\n")) |phe| {
             found = .{ .data_pos = hfrom + phe + 4, .filename = parseUploadFilename(pb[p..][0 .. hfrom + phe - p]) };
-        } else if (std.mem.indexOf(u8, pb[hfrom..], "\n\n")) |phe2| {
+        } else if (std.mem.find(u8, pb[hfrom..], "\n\n")) |phe2| {
             found = .{ .data_pos = hfrom + phe2 + 2, .filename = parseUploadFilename(pb[p..][0 .. hfrom + phe2 - p]) };
         } else {
             scan.hdr_from = pb.len -| HDR_OVERLAP;
@@ -299,7 +299,7 @@ fn scanUploadPrefix(pb: []const u8, full_bd: []const u8, scan: *UploadScan) ?Upl
 pub fn upload(conn: c.fd_t, initial: []const u8) void {
     const idx = parseIdx(initial, "POST /api/vms/") orelse return uploadErr(conn, "invalid");
     const content_length = parseContentLength(initial) orelse return uploadErr(conn, "no content-length");
-    const hdr_end = std.mem.indexOf(u8, initial, "\r\n\r\n") orelse return uploadErr(conn, "no body");
+    const hdr_end = std.mem.find(u8, initial, "\r\n\r\n") orelse return uploadErr(conn, "no body");
     const headers = initial[0..hdr_end];
     const ct_val = findHeader(headers, "content-type: ") orelse return uploadErr(conn, "no boundary");
     const ct_prefix = "multipart/form-data; boundary=";
@@ -311,7 +311,7 @@ pub fn upload(conn: c.fd_t, initial: []const u8) void {
     // server sends "100 Continue"; without this the body never arrives in the
     // first read. (Browsers' fetch doesn't use Expect.)
     if (findHeader(headers, "expect: ")) |exv| {
-        if (std.ascii.indexOfIgnoreCase(exv, "100-continue") != null) {
+        if (std.ascii.findIgnoreCase(exv, "100-continue") != null) {
             const cont = "HTTP/1.1 100 Continue\r\n\r\n";
             _ = writeAll(conn, cont, cont.len);
         }
@@ -319,7 +319,7 @@ pub fn upload(conn: c.fd_t, initial: []const u8) void {
 
     const body_off = hdr_end + 4;
     var bd_buf: [256]u8 = undefined;
-    const full_bd = std.fmt.bufPrint(&bd_buf, "--{s}", .{boundary}) catch return uploadErr(conn, "bd err");
+    const full_bd = std.mem.print(&bd_buf, "--{s}", .{boundary}) catch return uploadErr(conn, "bd err");
 
     // Accumulate the multipart prefix (opening boundary + part headers + start of
     // the file bytes) into pbuf, reading from the socket as needed.
@@ -355,7 +355,7 @@ pub fn upload(conn: c.fd_t, initial: []const u8) void {
     for (filename) |ch| {
         if (ch == '/' or ch == '\\' or ch == ',' or ch < 0x20) return uploadErr(conn, "bad filename");
     }
-    if (std.mem.indexOf(u8, filename, "..") != null) return uploadErr(conn, "bad filename");
+    if (std.mem.find(u8, filename, "..") != null) return uploadErr(conn, "bad filename");
 
     // Compute dest path under the lock, copy it + the VM name out, then release
     // the lock before the streamed write.
@@ -370,15 +370,15 @@ pub fn upload(conn: c.fd_t, initial: []const u8) void {
         const v = &appstate.vms[idx];
         const primary = v.getDiskPathSlice();
         if (primary.len == 0) return uploadErr(conn, "no primary disk");
-        const ext = std.fs.path.extension(primary);
-        const dir = std.fs.path.dirname(primary) orelse ".";
-        const basename = std.fs.path.basename(primary);
+        const ext = std.Io.Dir.path.extension(primary);
+        const dir = std.Io.Dir.path.dirname(primary) orelse ".";
+        const basename = std.Io.Dir.path.basename(primary);
         dest = (if (filename.len > 0)
-            std.fmt.bufPrint(&dest_buf, "{s}/{s}", .{ dir, filename })
+            std.mem.print(&dest_buf, "{s}/{s}", .{ dir, filename })
         else if (ext.len > 0 and ext.len < 16)
-            std.fmt.bufPrint(&dest_buf, "{s}/{s}_disk2{s}", .{ dir, basename[0 .. basename.len - ext.len], ext })
+            std.mem.print(&dest_buf, "{s}/{s}_disk2{s}", .{ dir, basename[0 .. basename.len - ext.len], ext })
         else
-            std.fmt.bufPrint(&dest_buf, "{s}/{s}_disk2", .{ dir, basename })) catch return uploadErr(conn, "path err");
+            std.mem.print(&dest_buf, "{s}/{s}_disk2", .{ dir, basename })) catch return uploadErr(conn, "path err");
         if (std.mem.eql(u8, dest, primary)) return uploadErr(conn, "name collides with primary disk");
         const nm = v.getNameSlice();
         name_len = @min(nm.len, name_buf.len);
@@ -401,7 +401,7 @@ pub fn upload(conn: c.fd_t, initial: []const u8) void {
     // (`\r\n--<boundary>`), which may straddle two reads, retain the last
     // (marker-1) bytes until the next read confirms they aren't the boundary.
     var marker_buf: [256]u8 = undefined;
-    const marker = std.fmt.bufPrint(&marker_buf, "\r\n--{s}", .{boundary}) catch {
+    const marker = std.mem.print(&marker_buf, "\r\n--{s}", .{boundary}) catch {
         _ = std.c.close(out_fd);
         return uploadErr(conn, "bd err");
     };
@@ -428,7 +428,7 @@ pub fn upload(conn: c.fd_t, initial: []const u8) void {
             total += @intCast(n);
             body_seen += @intCast(n);
         }
-        if (std.mem.indexOf(u8, work[0..total], marker)) |mi| {
+        if (std.mem.find(u8, work[0..total], marker)) |mi| {
             if (!writeAll(out_fd, &work, mi)) {
                 _ = std.c.close(out_fd);
                 _ = c.unlink(@ptrCast(&dest_z));
@@ -519,11 +519,11 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
             writeHttpResponse(conn, HTTP_BAD_REQUEST, "application/json; charset=utf-8", "{\"error\":\"bad index\"}");
             return;
         };
-        const body: []const u8 = if (std.mem.indexOf(u8, req, "\r\n\r\n")) |bs| req[bs + 4 ..] else "";
+        const body: []const u8 = if (std.mem.find(u8, req, "\r\n\r\n")) |bs| req[bs + 4 ..] else "";
         const raw_name: []const u8 = httpreq.formField(body, "name") orelse "";
         if (raw_name.len > 0) {
             const decoded = urlencode.urlDecode(&name_buf2, raw_name);
-            if (!vm.isValidVmName(decoded) or std.mem.indexOf(u8, decoded, "..") != null) {
+            if (!vm.isValidVmName(decoded) or std.mem.find(u8, decoded, "..") != null) {
                 writeHttpResponse(conn, HTTP_BAD_REQUEST, "application/json; charset=utf-8", "{\"error\":\"invalid name\"}");
                 return;
             }
@@ -592,7 +592,7 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
     var ts: std.c.timespec = undefined;
     _ = std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts);
     var dir_buf: [128]u8 = undefined;
-    const dir_path = std.fmt.bufPrintZ(&dir_buf, "/tmp/ovf_export.{d}.{d}.{d}", .{ idx, std.c.getpid(), ts.nsec }) catch return;
+    const dir_path = std.mem.printSentinel(&dir_buf, "/tmp/ovf_export.{d}.{d}.{d}", .{ idx, std.c.getpid(), ts.nsec }, 0) catch return;
     _ = std.Io.Dir.cwd().deleteTree(appio.io(), dir_path) catch {
         logErr("export: deleteTree (pre-create) failed");
     };
@@ -608,7 +608,7 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
     };
 
     var tar_buf: [160]u8 = undefined;
-    const tar_path = std.fmt.bufPrintZ(&tar_buf, "/tmp/ovf_export.{d}.{d}.{d}.tar.gz", .{ idx, std.c.getpid(), ts.nsec }) catch return;
+    const tar_path = std.mem.printSentinel(&tar_buf, "/tmp/ovf_export.{d}.{d}.{d}.tar.gz", .{ idx, std.c.getpid(), ts.nsec }, 0) catch return;
     var tar_cleanup: bool = false;
     defer if (tar_cleanup) {
         _ = c.unlink(tar_path);
@@ -616,7 +616,7 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
 
     const vmdk_name = "disk1.vmdk";
     var path_buf: [vm.MAX_PATH]u8 = undefined;
-    const vmdk_path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ dir_path, vmdk_name }) catch return;
+    const vmdk_path = std.mem.print(&path_buf, "{s}/{s}", .{ dir_path, vmdk_name }) catch return;
 
     qemu.convertDiskImage(disk1_path, disk_format, vmdk_path, .vmdk, std.heap.page_allocator) catch {
         logErr("export: disk1 conversion failed");
@@ -630,7 +630,7 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
     if (has_disk2) {
         disk2_href = "disk2.vmdk";
         disk2_cap = @as(u64, disk2_size_gb) * 1024 * 1024 * 1024;
-        const d2_path = std.fmt.bufPrint(&path_buf, "{s}/disk2.vmdk", .{dir_path}) catch return;
+        const d2_path = std.mem.print(&path_buf, "{s}/disk2.vmdk", .{dir_path}) catch return;
         qemu.convertDiskImage(disk2_path, disk2_format, d2_path, .vmdk, std.heap.page_allocator) catch {
             logErr("export: disk2 conversion failed");
             return error.ExportFailed;
@@ -659,7 +659,7 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
     };
 
     var ovf_path_buf: [vm.MAX_PATH + 1]u8 = undefined;
-    const ovf_path = std.fmt.bufPrint(&ovf_path_buf, "{s}/{s}.ovf", .{ dir_path, export_name }) catch {
+    const ovf_path = std.mem.print(&ovf_path_buf, "{s}/{s}.ovf", .{ dir_path, export_name }) catch {
         logErr("export: OVF path too long");
         return error.ExportFailed;
     };
@@ -684,7 +684,7 @@ pub fn exportOva(conn: c.fd_t, req: []const u8) !void {
     if (tar_fd < 0) return;
     defer _ = c.close(tar_fd);
 
-    const raw_filename = std.fmt.bufPrint(&path_buf, "{s}.ova", .{export_name}) catch "export.ova";
+    const raw_filename = std.mem.print(&path_buf, "{s}.ova", .{export_name}) catch "export.ova";
     try sendFileAttachment(conn, tar_fd, raw_filename);
 
     std.Io.Dir.cwd().deleteTree(appio.io(), dir_path) catch {
@@ -720,7 +720,7 @@ test "streams: scanUploadPrefix finds data_pos for any read split" {
             try std.testing.expectEqualStrings(first.?.filename, got.filename);
         }
     }
-    const want = std.mem.indexOf(u8, full, "PAYLOAD-BYTES").?;
+    const want = std.mem.find(u8, full, "PAYLOAD-BYTES").?;
     try std.testing.expectEqual(want, first.?.data_pos);
     try std.testing.expectEqualStrings("disk2.img", first.?.filename);
     try std.testing.expectEqualStrings("PAYLOAD-BYTES", full[first.?.data_pos..]);
@@ -734,7 +734,7 @@ test "streams: scanUploadPrefix tolerates bare-LF part headers" {
     while (n <= full.len) : (n += 1) {
         if (scanUploadPrefix(full[0..n], "--XY", &scan)) |r| got = r;
     }
-    try std.testing.expectEqual(std.mem.indexOf(u8, full, "DATA").?, got.?.data_pos);
+    try std.testing.expectEqual(std.mem.find(u8, full, "DATA").?, got.?.data_pos);
     try std.testing.expectEqualStrings("q.img", got.?.filename);
 }
 
@@ -781,7 +781,7 @@ test "streams: screenshot rejects a non-matching request (writes to a pipe)" {
     var buf: [256]u8 = undefined;
     const n = c.read(fds[0], &buf, buf.len);
     try std.testing.expect(n > 0);
-    try std.testing.expect(std.mem.indexOf(u8, buf[0..@intCast(n)], "400") != null);
+    try std.testing.expect(std.mem.find(u8, buf[0..@intCast(n)], "400") != null);
 }
 
 test "fuzz: parseUploadFilename never panics and returns a sub-slice" {
@@ -808,7 +808,7 @@ test "fuzz: parseUploadFilename never panics and returns a sub-slice" {
             std.debug.assert(start + name.len <= base + headers.len);
             // Unquoted form trims trailing ASCII whitespace; quoted form keeps it.
             const last = name[name.len - 1];
-            const quoted = std.mem.indexOf(u8, headers, "filename=\"") != null;
+            const quoted = std.mem.find(u8, headers, "filename=\"") != null;
             std.debug.assert(quoted or (last != ' ' and last != '\t'));
         }
     }

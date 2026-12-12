@@ -65,25 +65,25 @@ fn simulateUndo(
 
 /// Format the status bar text for the "no VM selected" case.
 fn formatStatusBarEmpty(out: []u8, count: usize) []const u8 {
-    return std.fmt.bufPrintZ(out, "{d} virtual machine(s)", .{count}) catch "(fmt error)";
+    return std.mem.printSentinel(out, "{d} virtual machine(s)", .{count}, 0) catch "(fmt error)";
 }
 
 /// Format the status bar text for a selected (but not running) VM.
 fn formatStatusBarVm(out: []u8, name: []const u8, status_label: []const u8, count: usize) []const u8 {
-    return std.fmt.bufPrintZ(out, "{s}, {s}    |    {d} virtual machine(s)", .{ name, status_label, count }) catch "(fmt error)";
+    return std.mem.printSentinel(out, "{s}, {s}    |    {d} virtual machine(s)", .{ name, status_label, count }, 0) catch "(fmt error)";
 }
 
 /// Format the status bar text for a running VM with uptime.
 fn formatStatusBarRunning(out: []u8, name: []const u8, status_label: []const u8, hrs: u64, mins: u64, secs: u64, count: usize) []const u8 {
-    return std.fmt.bufPrintZ(out, "{s}, {s} | Uptime: {d}:{d:0>2}:{d:0>2} | {d} VM(s)", .{ name, status_label, hrs, mins, secs, count }) catch "(fmt error)";
+    return std.mem.printSentinel(out, "{s}, {s} | Uptime: {d}:{d:0>2}:{d:0>2} | {d} VM(s)", .{ name, status_label, hrs, mins, secs, count }, 0) catch "(fmt error)";
 }
 
 // ── Tests ────────────────────────────────────────────────────────────
 
 test "delete: single VM, selected_idx becomes null, count zero" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 1;
     _ = vms[0].setName("test-vm");
     handles[0] = 42;
@@ -97,9 +97,9 @@ test "delete: single VM, selected_idx becomes null, count zero" {
 }
 
 test "delete: middle VM, selected stays at same index, count decremented" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 5;
 
     // Set up names so we can verify which VM is at which position.
@@ -147,9 +147,9 @@ test "delete: middle VM, selected stays at same index, count decremented" {
 }
 
 test "delete: last VM, selected_idx shifts to previous, count decremented" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 4;
 
     _ = vms[0].setName("vm-0");
@@ -168,9 +168,9 @@ test "delete: last VM, selected_idx shifts to previous, count decremented" {
 }
 
 test "delete: first VM, index 0 stays 0, later VMs shift left" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 3;
 
     _ = vms[0].setName("vm-Z");
@@ -190,9 +190,9 @@ test "delete: last valid index decrements count and reselects new last" {
     // `if (idx >= vm_count) return;`, so simulateDelete only ever sees a
     // valid idx. Exercise the highest valid index (vm_count - 1), the
     // boundary most likely to mis-handle the left-shift / reselect logic.
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 3;
 
     _ = vms[0].setName("vm-0");
@@ -214,9 +214,9 @@ test "delete: last valid index decrements count and reselects new last" {
 }
 
 test "undo: restore VM at original index, count incremented" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 3;
 
     _ = vms[0].setName("vm-0");
@@ -252,9 +252,9 @@ test "undo: restore VM at original index, count incremented" {
 }
 
 test "undo: restore at position 0" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 3;
 
     _ = vms[0].setName("first");
@@ -273,9 +273,9 @@ test "undo: restore at position 0" {
 }
 
 test "undo: restore at end (original last)" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 3;
 
     _ = vms[0].setName("a");
@@ -294,9 +294,9 @@ test "undo: restore at end (original last)" {
 }
 
 test "undo: delete-undo-delete cycle" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 4;
 
     _ = vms[0].setName("p");
@@ -329,9 +329,9 @@ test "undo: delete-undo-delete cycle" {
 }
 
 test "undo: delete last VM then undo restores count to 1" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 1;
 
     _ = vms[0].setName("lonely");
@@ -409,9 +409,9 @@ test "status bar: empty count matches vm_count after each operation" {
     // formatting to verify the end-to-end invariant: after every operation,
     // the status bar text reflects the current vm_count.
 
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 4;
 
     _ = vms[0].setName("a");
@@ -442,9 +442,9 @@ test "status bar: empty count matches vm_count after each operation" {
 }
 
 test "delete + undo: status bar count invariant holds" {
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 3;
 
     _ = vms[0].setName("x");
@@ -468,15 +468,15 @@ test "fuzz: random delete/undo sequence keeps count consistent" {
     var prng = std.Random.DefaultPrng.init(0x570175);
     const rnd = prng.random();
 
-    var vms = [_]vm.VmConfig{.{}} ** MAX_VMS;
-    var handles = [_]?usize{null} ** MAX_VMS;
-    var started = [_]i64{0} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
+    var handles: [MAX_VMS]?usize = @splat(null);
+    var started: [MAX_VMS]i64 = @splat(0);
     var vm_count: usize = 10;
 
     // Initialise with names.
     for (0..vm_count) |i| {
         var name_buf: [8]u8 = undefined;
-        _ = std.fmt.bufPrintZ(&name_buf, "vm-{d}", .{i}) catch unreachable;
+        _ = std.mem.printSentinel(&name_buf, "vm-{d}", .{i}, 0) catch unreachable;
         _ = vms[i].setName(&name_buf);
     }
 

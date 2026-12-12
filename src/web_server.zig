@@ -250,12 +250,12 @@ fn acceptLoop(fd: c.fd_t) void {
             // single EMFILE (fd table full from many consoles) or EINTR/
             // ECONNABORTED would otherwise silently stop the daemon serving
             // until restart. Back off briefly on EMFILE/ENFILE; retry the rest.
-            if (e == @intFromEnum(c.E.INTR) or e == @intFromEnum(c.E.AGAIN) or
-                e == @intFromEnum(c.E.CONNABORTED))
+            if (e == @backingInt(c.E.INTR) or e == @backingInt(c.E.AGAIN) or
+                e == @backingInt(c.E.CONNABORTED))
             {
                 continue;
             }
-            if (e == @intFromEnum(c.E.MFILE) or e == @intFromEnum(c.E.NFILE)) {
+            if (e == @backingInt(c.E.MFILE) or e == @backingInt(c.E.NFILE)) {
                 logErr("acceptLoop: out of file descriptors, backing off");
                 appio.sleepMs(100);
                 continue;
@@ -379,7 +379,7 @@ const FormFlags = struct {
 /// `flags` records which fields were explicitly present; pass null to ignore.
 fn applyFormField(v: *vm.VmConfig, key: []const u8, val: []const u8, flags: ?*FormFlags) ?[]const u8 {
     if (std.mem.eql(u8, key, "name")) {
-        if (std.mem.indexOfAny(u8, val, "<>&\"'") != null) return "invalid name";
+        if (std.mem.findAny(u8, val, "<>&\"'") != null) return "invalid name";
         if (!vm.isValidVmName(val)) return "invalid name";
         v.setName(val);
     }
@@ -431,7 +431,7 @@ fn applyFormField(v: *vm.VmConfig, key: []const u8, val: []const u8, flags: ?*Fo
     if (std.mem.eql(u8, key, "nic2")) v.nics[1].mode = vm.NetworkMode.fromStr(val);
     if (key.len == 9 and std.mem.startsWith(u8, key, "nic") and std.mem.endsWith(u8, key, "_vnet") and key[3] >= '2' and key[3] <= '8') {
         // "nicN_vnet": per-NIC virtual-network binding (free-form name).
-        if (std.mem.indexOfAny(u8, val, "<>&\"'") == null) v.setNicVnetAny(@as(usize, key[3] - '1'), val);
+        if (std.mem.findAny(u8, val, "<>&\"'") == null) v.setNicVnetAny(@as(usize, key[3] - '1'), val);
     }
     if (std.mem.eql(u8, key, "nic2_mac")) {
         if (vm.isValidMac(val)) v.setNic2Mac(val);
@@ -531,7 +531,7 @@ fn lookupPostRoute(req: []const u8) ?ApiHandler {
 fn rejectUnauthorized(conn: c.fd_t, req: []const u8) void {
     var rl_buf: [128]u8 = undefined;
     var wb: [192]u8 = undefined;
-    logWarn(std.fmt.bufPrint(&wb, "auth rejected: {s}", .{requestLine(req, &rl_buf)}) catch "auth rejected");
+    logWarn(std.mem.print(&wb, "auth rejected: {s}", .{requestLine(req, &rl_buf)}) catch "auth rejected");
     writeHttpResponse(conn, HTTP_UNAUTHORIZED, "application/json; charset=utf-8", "{\"error\":\"auth required\"}");
 }
 
@@ -593,9 +593,9 @@ fn serveHtml(conn: c.fd_t) void {
     // Extract the URL path from the request line for precise matching.
     // Avoids path-traversal auth bypass via stitched prefixes (e.g.
     // "GET /api/vms/../../api/vms/0" matched the exempt "GET /api/vms/").
-    const req_path = if (std.mem.indexOfScalar(u8, req, ' ')) |sp1| blk: {
+    const req_path = if (std.mem.findScalar(u8, req, ' ')) |sp1| blk: {
         const after_sp = req[sp1 + 1 ..];
-        const sp2 = std.mem.indexOfAny(u8, after_sp, " ?") orelse after_sp.len;
+        const sp2 = std.mem.findAny(u8, after_sp, " ?") orelse after_sp.len;
         break :blk after_sp[0..sp2];
     } else req;
 
@@ -624,7 +624,7 @@ fn serveHtml(conn: c.fd_t) void {
             // may segment any POST larger than one packet. Keep reading until the
             // declared Content-Length has arrived (or the connection stalls), so
             // body handlers never see a truncated request.
-            if (std.mem.indexOf(u8, req, "\r\n\r\n")) |hdr_end| {
+            if (std.mem.find(u8, req, "\r\n\r\n")) |hdr_end| {
                 const need = hdr_end + 4 + cl;
                 // Total deadline across the whole body read. SO_RCVTIMEO bounds a
                 // single read(), but a slow-loris that dribbles one byte just under
@@ -743,9 +743,9 @@ fn serveHtml(conn: c.fd_t) void {
         // than always 200 (an error body served as 200 is misleading to clients).
         const di_status: u16 = if (!std.mem.startsWith(u8, body, "{\"error\""))
             HTTP_OK
-        else if (std.mem.indexOf(u8, body, "unavailable") != null)
+        else if (std.mem.find(u8, body, "unavailable") != null)
             HTTP_INTERNAL_ERROR
-        else if (std.mem.indexOf(u8, body, "invalid") != null)
+        else if (std.mem.find(u8, body, "invalid") != null)
             // Covers both "invalid" (unparseable index) and "invalid idx" (out of
             // range): a missing VM resource → 404, matching the central error
             // mapper, which also maps "invalid" to 404. Returning 400 here for the
@@ -832,7 +832,7 @@ fn serveHtml(conn: c.fd_t) void {
         // silently drops every config change, instead of a flat "ok".
         const degraded = persist.loadDegraded();
         const health_status = if (degraded) "degraded" else "ok";
-        response = std.fmt.bufPrint(&snap_buf, "{{\"status\":\"{s}\",\"version\":\"1.0\",\"vms\":{d},\"running\":{d},\"persist\":\"{s}\"}}", .{ health_status, total, running, health_status }) catch "{\"status\":\"ok\",\"version\":\"1.0\"}";
+        response = std.mem.print(&snap_buf, "{{\"status\":\"{s}\",\"version\":\"1.0\",\"vms\":{d},\"running\":{d},\"persist\":\"{s}\"}}", .{ health_status, total, running, health_status }) catch "{\"status\":\"ok\",\"version\":\"1.0\"}";
         content_type = "application/json; charset=utf-8";
         // Surface degraded state in the HTTP status too: orchestrator/LB probes
         // key off the code, not the JSON body. A 200 here would keep routing
@@ -1044,7 +1044,7 @@ fn serveHtml(conn: c.fd_t) void {
         var lb: [320]u8 = undefined;
         var rl_buf: [128]u8 = undefined;
         const route = requestLine(req, &rl_buf);
-        logErr(std.fmt.bufPrint(&lb, "request failed (500): {s} :: {s}", .{ route, response }) catch "request failed (500)");
+        logErr(std.mem.print(&lb, "request failed (500): {s} :: {s}", .{ route, response }) catch "request failed (500)");
     }
 
     // Any accepted POST to the API is a (potential) state mutation: bump the
@@ -1064,7 +1064,7 @@ fn handleEvents(conn: c.fd_t) void {
     if (!writeAll(conn, hdr.ptr, hdr.len)) return;
     var last = appstate.getStateVersion();
     var buf: [64]u8 = undefined;
-    const hello = std.fmt.bufPrint(&buf, "event: change\ndata: {d}\n\n", .{last}) catch return;
+    const hello = std.mem.print(&buf, "event: change\ndata: {d}\n\n", .{last}) catch return;
     if (!writeAll(conn, hello.ptr, hello.len)) return;
     var ticks: u32 = 0;
     while (true) {
@@ -1073,7 +1073,7 @@ fn handleEvents(conn: c.fd_t) void {
         if (v != last) {
             last = v;
             ticks = 0;
-            const msg = std.fmt.bufPrint(&buf, "event: change\ndata: {d}\n\n", .{v}) catch return;
+            const msg = std.mem.print(&buf, "event: change\ndata: {d}\n\n", .{v}) catch return;
             if (!writeAll(conn, msg.ptr, msg.len)) return;
         } else {
             ticks += 1;
@@ -1129,7 +1129,7 @@ fn serveConfigRawAlloc() ?[]u8 {
     @memcpy(clipped, raw[0..CONFIG_RAW_MAX]);
     std.heap.page_allocator.free(raw);
     var wb: [96]u8 = undefined;
-    logWarn(std.fmt.bufPrint(&wb, "vms.json truncated to {d} bytes", .{CONFIG_RAW_MAX}) catch "vms.json truncated");
+    logWarn(std.mem.print(&wb, "vms.json truncated to {d} bytes", .{CONFIG_RAW_MAX}) catch "vms.json truncated");
     return clipped;
 }
 
@@ -1262,8 +1262,8 @@ fn powerOp(req: []const u8, mode: PowerMode) ![]const u8 {
         qemu.startVm(&copy, std.heap.page_allocator) catch |e| {
             logOpErr("power on", e, vm_name);
             start_failed = true;
-            var log_path_buf: [320]u8 = [_]u8{0} ** 320;
-            const log_path = std.fmt.bufPrintZ(&log_path_buf, "/var/tmp/hangar-vm-{s}.log", .{vm_name}) catch null;
+            var log_path_buf: [320]u8 = @splat(0);
+            const log_path = std.mem.printSentinel(&log_path_buf, "/var/tmp/hangar-vm-{s}.log", .{vm_name}, 0) catch null;
             start_detail = if (log_path) |lp| readStartupLog(lp, &start_err_buf2) else "";
         };
     }
@@ -1286,7 +1286,7 @@ fn powerOp(req: []const u8, mode: PowerMode) ![]const u8 {
                 appstate.vms[j].pid = null;
             }
             if (start_detail.len > 0) {
-                return std.fmt.bufPrint(&start_err_buf, "start err: {s}", .{start_detail}) catch "start err";
+                return std.mem.print(&start_err_buf, "start err: {s}", .{start_detail}) catch "start err";
             }
             return "start err";
         }
@@ -1431,7 +1431,7 @@ fn handleVmLog(conn: c.fd_t, req: []const u8) !void {
     }
 
     var path_buf: [320]u8 = undefined;
-    const path = std.fmt.bufPrintZ(&path_buf, "/var/tmp/hangar-vm-{s}.log", .{name_buf[0..name_len]}) catch {
+    const path = std.mem.printSentinel(&path_buf, "/var/tmp/hangar-vm-{s}.log", .{name_buf[0..name_len]}, 0) catch {
         writeHttpResponse(conn, HTTP_INTERNAL_ERROR, "application/json; charset=utf-8", "{\"error\":\"path err\"}");
         return;
     };
@@ -1468,10 +1468,10 @@ fn ensurePrimaryDisk(cfg: *vm.VmConfig) bool {
     if (cfg.disk_size_gb == 0 or !cfg.hasName()) return false;
     const home = appio.getenv("HOME") orelse "/tmp";
     var dir_buf: [vm.MAX_PATH]u8 = undefined;
-    const dir = std.fmt.bufPrint(&dir_buf, "{s}/VMs", .{home}) catch return false;
+    const dir = std.mem.print(&dir_buf, "{s}/VMs", .{home}) catch return false;
     std.Io.Dir.cwd().createDirPath(appio.io(), dir) catch {};
     var path_buf: [vm.MAX_PATH + 1]u8 = undefined;
-    const path = std.fmt.bufPrintZ(&path_buf, "{s}/VMs/{s}.{s}", .{ home, cfg.getNameSlice(), std.mem.span(cfg.disk_format.toStr()) }) catch return false;
+    const path = std.mem.printSentinel(&path_buf, "{s}/VMs/{s}.{s}", .{ home, cfg.getNameSlice(), std.mem.span(cfg.disk_format.toStr()) }, 0) catch return false;
     // Adopt an existing image rather than letting qemu-img recreate (destroy) it.
     if (std.Io.Dir.cwd().access(appio.io(), path, .{})) |_| {
         cfg.setDiskPath(path);
@@ -1499,7 +1499,7 @@ fn handleNewVm(req: []const u8) ![]const u8 {
         if (appstate.vm_count >= appstate.MAX_VMS) return "full";
     }
     // Parse body: name=...&mem=...&cpu=...&disk=... plus all advanced fields (for undo restore)
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return "no body";
+    const body_start = std.mem.find(u8, req, "\r\n\r\n") orelse return "no body";
     const body = req[body_start + 4 ..];
     var cfg = vm.VmConfig{};
     var val_buf: [vm.MAX_CLOUD_INIT * 3]u8 = undefined; // fits URL-encoded cloud-init user-data
@@ -1577,9 +1577,9 @@ fn cleanupCreatedDisk(cfg: *const vm.VmConfig) void {
 fn handleQuickstart(req: []const u8) ![]const u8 {
     // Match the path independent of method so the parser is agnostic to GET/POST.
     const prefix = "/api/vms/quickstart/";
-    const start = std.mem.indexOf(u8, req, prefix) orelse return "invalid";
+    const start = std.mem.find(u8, req, prefix) orelse return "invalid";
     const rest = req[start + prefix.len ..];
-    const end = std.mem.indexOfScalar(u8, rest, ' ') orelse return "invalid";
+    const end = std.mem.findScalar(u8, rest, ' ') orelse return "invalid";
     const slug = rest[0..end];
 
     // Look up the template (pure; no lock). VM creation below takes the lock.
@@ -1628,7 +1628,7 @@ fn handleQuickstart(req: []const u8) ![]const u8 {
         const base = cfg.getNameSlice();
         var n: u32 = 2;
         while (n < 1000) : (n += 1) {
-            const cand = std.fmt.bufPrintZ(&nbuf, "{s} ({d})", .{ base, n }) catch break;
+            const cand = std.mem.printSentinel(&nbuf, "{s} ({d})", .{ base, n }, 0) catch break;
             if (!nameTaken(cand, null)) {
                 cfg.setName(cand);
                 break;
@@ -1681,13 +1681,13 @@ fn handleClone(req: []const u8) ![]const u8 {
     var name_buf: [320]u8 = undefined;
     const base = clone.getNameSlice();
     var base_buf: [vm.MAX_NAME]u8 = undefined;
-    var cn = std.fmt.bufPrintZ(&name_buf, "{s} (clone)", .{cloneBaseName(base, &base_buf)}) catch return "nameerr";
+    var cn = std.mem.printSentinel(&name_buf, "{s} (clone)", .{cloneBaseName(base, &base_buf)}, 0) catch return "nameerr";
     // Avoid colliding with an existing "<name> (clone)", names derive temp
     // socket/log paths, so duplicates must not happen.
     if (nameTaken(cn, null)) {
         var n: u32 = 2;
         while (n < 1000) : (n += 1) {
-            cn = std.fmt.bufPrintZ(&name_buf, "{s} (clone {d})", .{ cloneBaseName(base, &base_buf), n }) catch return "nameerr";
+            cn = std.mem.printSentinel(&name_buf, "{s} (clone {d})", .{ cloneBaseName(base, &base_buf), n }, 0) catch return "nameerr";
             if (!nameTaken(cn, null)) break;
         }
     }
@@ -1702,7 +1702,7 @@ fn handleClone(req: []const u8) ![]const u8 {
     clone.setMacAddress(std.mem.span(mac));
 
     // Check for linked clone request
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n");
+    const body_start = std.mem.find(u8, req, "\r\n\r\n");
     var linked: bool = false;
     if (body_start) |bs| {
         const body = req[bs + 4 ..];
@@ -1714,7 +1714,7 @@ fn handleClone(req: []const u8) ![]const u8 {
     const do_linked = linked and src.hasDisk();
     if (do_linked) {
         const home = appio.getenv("HOME") orelse "/tmp";
-        disk_path_z = std.fmt.bufPrintZ(&disk_path_buf, "{s}/VMs/{s}.qcow2", .{ home, clone.getNameSlice() }) catch return "nameerr";
+        disk_path_z = std.mem.printSentinel(&disk_path_buf, "{s}/VMs/{s}.qcow2", .{ home, clone.getNameSlice() }, 0) catch return "nameerr";
     }
     const vmm_handle = appstate.getVmmHandle(idx);
     const src_disk = src.getDiskPathSlice();
@@ -1770,7 +1770,7 @@ fn cleanupVmTempFiles(name: []const u8) void {
         "/var/tmp/hangar-vm-{s}.log",
     };
     inline for (transient) |fmt| {
-        if (std.fmt.bufPrintZ(&pbuf, fmt, .{name})) |p| {
+        if (std.mem.printSentinel(&pbuf, fmt, .{name}, 0)) |p| {
             _ = c.unlink(p);
         } else |_| {}
     }
@@ -1882,8 +1882,8 @@ fn handleReorder(req: []const u8) ![]const u8 {
     defer appstate.vms_mutex.unlock();
 
     const prefix = "POST /api/vms/reorder";
-    _ = std.mem.indexOf(u8, req, prefix) orelse return "invalid";
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return "no body";
+    _ = std.mem.find(u8, req, prefix) orelse return "invalid";
+    const body_start = std.mem.find(u8, req, "\r\n\r\n") orelse return "no body";
     const body = req[body_start + 4 ..];
     var val_buf: [16]u8 = undefined;
     var from: ?usize = null;
@@ -1939,7 +1939,7 @@ fn handleSave(req: []const u8) ![]const u8 {
 
     const idx = parseIdx(req, "POST /api/vms/") orelse return "invalid";
     if (idx >= appstate.vm_count) return "invalid idx";
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return "no body";
+    const body_start = std.mem.find(u8, req, "\r\n\r\n") orelse return "no body";
     const body = req[body_start + 4 ..];
     const v = &appstate.vms[idx];
     var val_buf: [vm.MAX_CLOUD_INIT * 3]u8 = undefined; // fits URL-encoded cloud-init user-data
@@ -2003,7 +2003,7 @@ fn handleSuspend(req: []const u8) ![]const u8 {
     var slug_buf: [vm.MAX_NAME]u8 = undefined;
     const slug = sanitizeSlug(vm_name_buf[0..vm_name.len], &slug_buf);
     var state_path: [256]u8 = undefined;
-    const path = std.fmt.bufPrintZ(&state_path, "/tmp/hangar-state-{s}.bin", .{slug}) catch return "path err";
+    const path = std.mem.printSentinel(&state_path, "/tmp/hangar-state-{s}.bin", .{slug}, 0) catch return "path err";
     var client = qmp.QmpClient{};
     var sock_buf: [256]u8 = undefined;
     const sock = qmp.socketPath(vm_name_buf[0..vm_name.len], &sock_buf) orelse return "sock err";
@@ -2129,7 +2129,7 @@ fn handleRename(req: []const u8) ![]const u8 {
     defer appstate.vms_mutex.unlock();
     const idx = parseIdx(req, "POST /api/vms/") orelse return "invalid";
     if (idx >= appstate.vm_count) return "invalid idx";
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return "no body";
+    const body_start = std.mem.find(u8, req, "\r\n\r\n") orelse return "no body";
     const body = req[body_start + 4 ..];
     var val_buf: [512]u8 = undefined;
     var pairs = std.mem.splitScalar(u8, body, '&');
@@ -2139,7 +2139,7 @@ fn handleRename(req: []const u8) ![]const u8 {
         const raw = kv.next() orelse continue;
         const val = if (raw.len <= val_buf.len) urlencode.urlDecode(&val_buf, raw) else raw;
         if (std.mem.eql(u8, key, "name")) {
-            if (std.mem.indexOfAny(u8, val, "<>&\"'") != null) return "invalid name";
+            if (std.mem.findAny(u8, val, "<>&\"'") != null) return "invalid name";
             if (!vm.isValidVmName(val)) return "invalid name";
             if (nameTaken(val, idx)) return "name exists";
             // Drop the old name's temp artifacts so they don't leak / get reused by
@@ -2200,7 +2200,7 @@ fn handleImport(req: []const u8) ![]const u8 {
     defer appstate.vms_mutex.unlock();
 
     if (appstate.vm_count >= appstate.MAX_VMS) return "full";
-    const body_start = std.mem.indexOf(u8, req, "\r\n\r\n") orelse return "no body";
+    const body_start = std.mem.find(u8, req, "\r\n\r\n") orelse return "no body";
     const body = req[body_start + 4 ..];
     // JS sends "path=<encoded-path>"
     const path = httpreq.formField(body, "path") orelse return "no path";
@@ -2264,13 +2264,13 @@ fn handleVnetsJson(alloc: std.mem.Allocator) ![]u8 {
 /// to avoid matching substrings of other keys (e.g. "cpu" inside "diskcpu").
 fn bodyVal(body: []const u8, key: []const u8) []const u8 {
     var pat_buf: [64]u8 = undefined;
-    const pat = std.fmt.bufPrint(&pat_buf, "{s}=", .{key}) catch return "";
+    const pat = std.mem.print(&pat_buf, "{s}=", .{key}) catch return "";
     var search_pos: usize = 0;
-    while (std.mem.indexOfPos(u8, body, search_pos, pat)) |idx| {
+    while (std.mem.findPos(u8, body, search_pos, pat)) |idx| {
         // Anchored: must be at start of body or preceded by '&'.
         if (idx == 0 or body[idx - 1] == '&') {
             const start = idx + pat.len;
-            const end = std.mem.indexOfScalar(u8, body[start..], '&') orelse (body.len - start);
+            const end = std.mem.findScalar(u8, body[start..], '&') orelse (body.len - start);
             return body[start .. start + end];
         }
         search_pos = idx + 1;
@@ -2331,7 +2331,7 @@ fn handleConfigSave(req: []const u8) ![]const u8 {
             // shrinks), so always decode, the old length guard fell back to the
             // raw percent-encoded value and stored "%2F.." literally.
             const decoded = urlencode.urlDecode(&dir_buf, v);
-            if (std.mem.indexOf(u8, decoded, "..") != null) return "bad path";
+            if (std.mem.find(u8, decoded, "..") != null) return "bad path";
             const n = @min(decoded.len, vm.MAX_PATH);
             @memcpy(appstate.prefs.default_vm_dir_buf[0..n], decoded[0..n]);
             appstate.prefs.default_vm_dir_buf[n] = 0;
@@ -2415,7 +2415,7 @@ fn checkVmLiveness() void {
                 var name_buf: [vm.MAX_NAME]u8 = undefined;
                 const safe = sanitizeLogText(&name_buf, v.getNameSlice());
                 var msg: [320]u8 = undefined;
-                logWarn(std.fmt.bufPrint(&msg, "vm exited unexpectedly: vm=\"{s}\" prev={s}", .{ safe, v.status.toStr() }) catch "vm exited unexpectedly");
+                logWarn(std.mem.print(&msg, "vm exited unexpectedly: vm=\"{s}\" prev={s}", .{ safe, v.status.toStr() }) catch "vm exited unexpectedly");
                 appstate.bumpStateVersion();
                 v.status = .stopped;
                 appstate.destroyVmmHandle(i);
@@ -2503,14 +2503,14 @@ fn autoprotectTicker() void {
             const sock = qmp.socketPath(name, &sock_buf) orelse continue;
             client.connect(sock) catch |e| {
                 var ebuf: [320]u8 = undefined;
-                logErr(std.fmt.bufPrint(&ebuf, "autoprotect qmp connect failed: {s} vm=\"{s}\"", .{ @errorName(e), name_safe }) catch "autoprotect qmp connect failed");
+                logErr(std.mem.print(&ebuf, "autoprotect qmp connect failed: {s} vm=\"{s}\"", .{ @errorName(e), name_safe }) catch "autoprotect qmp connect failed");
                 continue;
             };
             defer client.disconnect();
 
             client.saveSnapshot(sn) catch |e| {
                 var ebuf: [320]u8 = undefined;
-                logErr(std.fmt.bufPrint(&ebuf, "autoprotect savevm failed: {s} vm=\"{s}\" snap=\"{s}\"", .{ @errorName(e), name_safe, sn }) catch "autoprotect savevm failed");
+                logErr(std.mem.print(&ebuf, "autoprotect savevm failed: {s} vm=\"{s}\" snap=\"{s}\"", .{ @errorName(e), name_safe, sn }) catch "autoprotect savevm failed");
                 continue;
             };
 
@@ -2535,7 +2535,7 @@ fn autoprotectTicker() void {
                 if (!autoprotect.isAutoName(nm)) continue;
                 client.deleteSnapshot(nm) catch |e| {
                     var ebuf: [320]u8 = undefined;
-                    logErr(std.fmt.bufPrint(&ebuf, "autoprotect delvm failed: {s} vm=\"{s}\"", .{ @errorName(e), name_safe }) catch "autoprotect delvm failed");
+                    logErr(std.mem.print(&ebuf, "autoprotect delvm failed: {s} vm=\"{s}\"", .{ @errorName(e), name_safe }) catch "autoprotect delvm failed");
                     continue;
                 };
                 deleted += 1;
@@ -2692,7 +2692,7 @@ const TestConfigHome = struct {
         var self = TestConfigHome{
             .saved_config_home = appio.getenv("HANGAR_CONFIG_HOME"),
         };
-        const path = try std.fmt.bufPrintZ(&self.path_buf, "/tmp/hangar-web-server-{d}-{s}", .{ c.getpid(), tag });
+        const path = try std.mem.printSentinel(&self.path_buf, "/tmp/hangar-web-server-{d}-{s}", .{ c.getpid(), tag }, 0);
         self.path_len = path.len;
         _ = std.Io.Dir.cwd().deleteTree(appio.io(), path[0..path.len]) catch {};
         if (setenv("HANGAR_CONFIG_HOME", path.ptr, 1) != 0) return error.SetEnvFailed;
@@ -2703,7 +2703,7 @@ const TestConfigHome = struct {
         _ = std.Io.Dir.cwd().deleteTree(appio.io(), self.path_buf[0..self.path_len]) catch {};
         if (self.saved_config_home) |v| {
             var zbuf: [512]u8 = undefined;
-            const z = std.fmt.bufPrintZ(&zbuf, "{s}", .{v}) catch {
+            const z = std.mem.printSentinel(&zbuf, "{s}", .{v}, 0) catch {
                 _ = unsetenv("HANGAR_CONFIG_HOME");
                 return;
             };
@@ -2755,18 +2755,18 @@ test "serveHtml: rejected requests correlate response headers and logs" {
         try std.testing.expect(log_len > 0);
         const lines = log_buf[0..@intCast(log_len)];
         var prefix_buf: [64]u8 = undefined;
-        const prefix = try std.fmt.bufPrint(&prefix_buf, "request_id={d} ", .{id});
+        const prefix = try std.mem.print(&prefix_buf, "request_id={d} ", .{id});
         try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, lines, prefix));
-        try std.testing.expect(std.mem.indexOf(u8, lines, "auth rejected:") != null);
-        try std.testing.expect(std.mem.indexOf(u8, lines, "http_response status=401 duration_ms=") != null);
-        try std.testing.expect(std.mem.indexOf(u8, lines, "sent=true request=[POST /api/vms/0/power HTTP/1.1]") != null);
+        try std.testing.expect(std.mem.find(u8, lines, "auth rejected:") != null);
+        try std.testing.expect(std.mem.find(u8, lines, "http_response status=401 duration_ms=") != null);
+        try std.testing.expect(std.mem.find(u8, lines, "sent=true request=[POST /api/vms/0/power HTTP/1.1]") != null);
     }
 }
 
 test "static assets cache ETags across requests" {
     for (STATIC_ASSETS) |entry| {
         var req_buf: [128]u8 = undefined;
-        const req = try std.fmt.bufPrint(&req_buf, "{s} HTTP/1.1\r\nHost: localhost\r\n\r\n", .{entry.route});
+        const req = try std.mem.print(&req_buf, "{s} HTTP/1.1\r\nHost: localhost\r\n\r\n", .{entry.route});
         const asset = staticAsset(req) orelse return error.MissingAsset;
         writeHttpAssetResponse(-1, HTTP_OK, asset.ct, asset.body, &asset.etag, req);
         const tag = asset.etag orelse return error.MissingEtag;
@@ -3229,10 +3229,10 @@ test "validApiKey: bounds and character class" {
     try std.testing.expect(validApiKey("hangar"));
     try std.testing.expect(validApiKey("a"));
     try std.testing.expect(validApiKey("S3cr3t-Key_With.Symbols!~"));
-    try std.testing.expect(validApiKey("x" ** 64));
+    try std.testing.expect(validApiKey(&@as([64:0]u8, @splat('x'))));
     // Length bounds.
     try std.testing.expect(!validApiKey(""));
-    try std.testing.expect(!validApiKey("x" ** 65));
+    try std.testing.expect(!validApiKey(&@as([65:0]u8, @splat('x'))));
     // Whitespace / control characters (the trailing-newline footgun).
     try std.testing.expect(!validApiKey("secret\n"));
     try std.testing.expect(!validApiKey("secret\r"));
@@ -3571,14 +3571,14 @@ test "fuzz: serveHtml routing never panics on random method/URL input" {
             for (routes) |route| {
                 if (std.mem.startsWith(u8, buf[0..len], route)) {
                     // Parse index where applicable
-                    if (std.mem.indexOf(u8, route, "/ws/") != null) {
+                    if (std.mem.find(u8, route, "/ws/") != null) {
                         // WebSocket route: skip index parsing
                     } else if (buf[0..len].len >= route.len) {
                         _ = parseIdx(buf[0..len], route);
                     }
                     // Check for download/upload sub-routes
-                    _ = std.mem.indexOf(u8, buf[0..len], "/disk2/download");
-                    _ = std.mem.indexOf(u8, buf[0..len], "/disk2");
+                    _ = std.mem.find(u8, buf[0..len], "/disk2/download");
+                    _ = std.mem.find(u8, buf[0..len], "/disk2");
                     break;
                 }
             }
@@ -3630,19 +3630,19 @@ test "fuzz: routeExact rejects boundary-confusable requests" {
 
     // 1. Test that every exact route accepts the exact request
     for (exact_routes) |route| {
-        const req = std.fmt.bufPrint(&buf, "{s} HTTP/1.1\r\n", .{route}) catch unreachable;
+        const req = std.mem.print(&buf, "{s} HTTP/1.1\r\n", .{route}) catch unreachable;
         try std.testing.expect(routeExact(req, route));
     }
 
     // 2. Test that every exact route rejects prefix with trailing path segment
     for (exact_routes) |route| {
-        const req = std.fmt.bufPrint(&buf, "{s}/3 HTTP/1.1\r\n", .{route}) catch unreachable;
+        const req = std.mem.print(&buf, "{s}/3 HTTP/1.1\r\n", .{route}) catch unreachable;
         try std.testing.expect(!routeExact(req, route));
     }
 
     // 3. Test that every exact route rejects prefix with extra chars
     for (exact_routes) |route| {
-        const req = std.fmt.bufPrint(&buf, "{s}extra HTTP/1.1\r\n", .{route}) catch unreachable;
+        const req = std.mem.print(&buf, "{s}extra HTTP/1.1\r\n", .{route}) catch unreachable;
         try std.testing.expect(!routeExact(req, route));
     }
 
@@ -3664,7 +3664,7 @@ test "fuzz: routeExact rejects boundary-confusable requests" {
         }
         // For the test to be valid, the first char after the prefix must not be ' ' or '?'
         if (suffix[0] == '?') suffix[0] = '/';
-        const req = std.fmt.bufPrint(&buf, "{s}{s} HTTP/1.1\r\n", .{ route, suffix[0..suffix_len] }) catch continue;
+        const req = std.mem.print(&buf, "{s}{s} HTTP/1.1\r\n", .{ route, suffix[0..suffix_len] }) catch continue;
         try std.testing.expect(!routeExact(req, route));
     }
 }
@@ -3675,7 +3675,7 @@ test "snapshots.validateTag: valid tags" {
     try std.testing.expect(snapshots.validateTag("snapshot1"));
     try std.testing.expect(snapshots.validateTag("backup-2024-01-01"));
     try std.testing.expect(snapshots.validateTag("a"));
-    try std.testing.expect(snapshots.validateTag("A" ** 255));
+    try std.testing.expect(snapshots.validateTag(&@as([255:0]u8, @splat('A'))));
 }
 
 test "snapshots.validateTag: empty tag rejected" {
@@ -3683,7 +3683,7 @@ test "snapshots.validateTag: empty tag rejected" {
 }
 
 test "snapshots.validateTag: too long tag rejected" {
-    var long: [256]u8 = [_]u8{'x'} ** 256;
+    var long: [256]u8 = @splat('x');
     try std.testing.expect(!snapshots.validateTag(&long));
 }
 
@@ -3901,13 +3901,13 @@ test "cloneBaseName: short names pass through unchanged" {
 
 test "cloneBaseName: trims long names so the clone suffix fits sun_path" {
     var out: [vm.MAX_NAME]u8 = undefined;
-    const long = "a" ** vm.MAX_SOCKET_SAFE_NAME;
+    const long = &@as([vm.MAX_SOCKET_SAFE_NAME:0]u8, @splat('a'));
     const base = cloneBaseName(long, &out);
     // Worst-case suffix " (clone 999)" + trimmed base stays within the cap.
     try std.testing.expect(base.len <= vm.MAX_SOCKET_SAFE_NAME - " (clone 999)".len);
     try std.testing.expectEqualStrings(long[0..base.len], base);
     var name_buf: [320]u8 = undefined;
-    const cn = try std.fmt.bufPrintZ(&name_buf, "{s} (clone 999)", .{base});
+    const cn = try std.mem.printSentinel(&name_buf, "{s} (clone 999)", .{base}, 0);
     try std.testing.expect(cn.len <= vm.MAX_SOCKET_SAFE_NAME);
     try std.testing.expect(vm.isValidVmName(std.mem.sliceTo(cn, 0)));
 }
@@ -4190,7 +4190,7 @@ test "config body: boolean field parsing" {
             else => unreachable,
         };
         var buf: [64]u8 = undefined;
-        const body = std.fmt.bufPrint(&buf, "autoprotect_enabled={s}", .{mode}) catch unreachable;
+        const body = std.mem.print(&buf, "autoprotect_enabled={s}", .{mode}) catch unreachable;
         const val = bodyVal(body, "autoprotect_enabled");
         // bodyVal must extract the literal value verbatim...
         try std.testing.expectEqualStrings(mode, val);
@@ -4204,12 +4204,12 @@ test "config body: path traversal detection" {
     // handleConfigSave checks for ".." in the decoded path
     var dir_buf: [vm.MAX_PATH + 1]u8 = undefined;
     const decoded = urlencode.urlDecode(&dir_buf, "%2F..%2Fetc");
-    try std.testing.expect(std.mem.indexOf(u8, decoded, "..") != null);
+    try std.testing.expect(std.mem.find(u8, decoded, "..") != null);
 
     // Safe path should not contain ".."
     var safe_buf: [vm.MAX_PATH + 1]u8 = undefined;
     const safe = urlencode.urlDecode(&safe_buf, "%2Fhome%2Fuser%2Fvms");
-    try std.testing.expect(std.mem.indexOf(u8, safe, "..") == null);
+    try std.testing.expect(std.mem.find(u8, safe, "..") == null);
 }
 
 test "config body: missing body handled by getBody" {
@@ -4265,7 +4265,7 @@ test "handleVnetsSave: saves valid vnet JSON" {
     const json =
         \\{"networks":[{"name":"VMnet0","type":"bridge","subnet":"","mask":"","dhcp":false,"dhcp_start":"","dhcp_end":"","host_iface":"","gateway":"","port_forwards":""}]}
     ;
-    const body = try std.fmt.allocPrint(std.testing.allocator, "POST /api/networks HTTP/1.1\r\nHost: localhost\r\n\r\n{s}", .{json});
+    const body = try std.testing.allocator.print("POST /api/networks HTTP/1.1\r\nHost: localhost\r\n\r\n{s}", .{json});
     defer std.testing.allocator.free(body);
     const result = try handleVnetsSave(body);
     try std.testing.expectEqualStrings("ok", result);
@@ -4323,7 +4323,7 @@ const daemon_usage =
     \\
 ;
 
-const daemon_version = "hangar-web 0.6.0\n";
+const daemon_version = "hangar-web 0.7.0\n";
 
 /// The argument classes the daemon recognizes. It takes no positional
 /// arguments. The bare word `help` is accepted as a `.help` alias (matching
@@ -4365,7 +4365,7 @@ pub fn main(init: std.process.Init) !void {
                 var safe_buf: [64]u8 = undefined;
                 const safe = wlog.sanitizeLogText(&safe_buf, arg[0..@min(arg.len, safe_buf.len)]);
                 var buf: [160]u8 = undefined;
-                const msg = std.fmt.bufPrintZ(&buf, "Error: unknown option '{s}' (run with --help for usage)\n", .{safe}) catch "Error: unknown option\n";
+                const msg = std.mem.printSentinel(&buf, "Error: unknown option '{s}' (run with --help for usage)\n", .{safe}, 0) catch "Error: unknown option\n";
                 _ = c.write(2, msg.ptr, msg.len);
                 std.process.exit(2);
             },
@@ -4457,17 +4457,17 @@ pub fn main(init: std.process.Init) !void {
         // socket this accepts IPv4 connections to 127.0.0.1, which is exactly
         // what every local client (webui_app, smoke tests, browser fallback)
         // uses, while rejecting any off-host address.
-        addr.addr = [_]u8{0} ** 10 ++ [_]u8{ 0xff, 0xff, 127, 0, 0, 1 };
+        addr.addr = @as([10]u8, @splat(0)) ++ [_]u8{ 0xff, 0xff, 127, 0, 0, 1 };
     }
     // When expose_all, addr.addr stays zero-initialized (in6addr_any).
     if (c.bind(sock, @ptrCast(&addr), @sizeOf(c.sockaddr.in6)) != 0) {
         var bbuf: [160]u8 = undefined;
-        logErr(std.fmt.bufPrint(&bbuf, "Failed to bind TCP port {d} (already in use, or permission denied for a privileged port), set KV_PORT to a free port and retry", .{port}) catch "Failed to bind TCP port, refusing to start");
+        logErr(std.mem.print(&bbuf, "Failed to bind TCP port {d} (already in use, or permission denied for a privileged port), set KV_PORT to a free port and retry", .{port}) catch "Failed to bind TCP port, refusing to start");
         std.process.exit(1);
     }
     if (c.listen(sock, 10) != 0) {
         var lbuf: [96]u8 = undefined;
-        logErr(std.fmt.bufPrint(&lbuf, "Failed to listen on TCP port {d}, refusing to start", .{port}) catch "Failed to listen on TCP port");
+        logErr(std.mem.print(&lbuf, "Failed to listen on TCP port {d}, refusing to start", .{port}) catch "Failed to listen on TCP port");
         std.process.exit(1);
     }
 
@@ -4503,7 +4503,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     std.debug.print("\n╔══════════════════════════════════════════════╗\n", .{});
-    std.debug.print("║  Hangar Daemon v0.6.0                       ║\n", .{});
+    std.debug.print("║  Hangar Daemon v0.7.0                       ║\n", .{});
     std.debug.print("║  TCP:   http://{s}:{d}\n", .{ if (expose_all) "0.0.0.0" else "127.0.0.1", port });
     std.debug.print("║  Unix:  unix://{s}       ║\n", .{unix_path});
     std.debug.print("║  Health: GET /api/health                    ║\n", .{});
@@ -4520,7 +4520,7 @@ pub fn main(init: std.process.Init) !void {
         // operator can spot a daemon that came up "healthy" but is refusing to
         // save (unreadable/newer vms.json): otherwise that only surfaces on the
         // first failed save, long after the cause is gone from view.
-        logAt(.info, std.fmt.bufPrint(&sb, "daemon started: port={d} bind={s} vms={d} persist={s}", .{ port, if (expose_all) "all" else "loopback", appstate.vm_count, if (persist.loadDegraded()) "degraded" else "ok" }) catch "daemon started");
+        logAt(.info, std.mem.print(&sb, "daemon started: port={d} bind={s} vms={d} persist={s}", .{ port, if (expose_all) "all" else "loopback", appstate.vm_count, if (persist.loadDegraded()) "degraded" else "ok" }) catch "daemon started");
         if (persist.loadDegraded()) logErr("persistence degraded: vms.json unreadable or written by a newer Hangar, saves are disabled until restart with a readable file");
     }
 
@@ -4528,21 +4528,21 @@ pub fn main(init: std.process.Init) !void {
     if (std.Thread.spawn(std.Thread.SpawnConfig{}, acceptLoop, .{unix_sock})) |th| {
         th.detach();
     } else |e| {
-        logErr(std.fmt.bufPrint(&ebuf, "spawn acceptLoop failed: {s}", .{@errorName(e)}) catch "spawn acceptLoop failed");
+        logErr(std.mem.print(&ebuf, "spawn acceptLoop failed: {s}", .{@errorName(e)}) catch "spawn acceptLoop failed");
     }
 
     // Spawn VM liveness polling ticker
     if (std.Thread.spawn(std.Thread.SpawnConfig{}, livenessTicker, .{})) |th| {
         th.detach();
     } else |e| {
-        logErr(std.fmt.bufPrint(&ebuf, "spawn livenessTicker failed: {s}", .{@errorName(e)}) catch "spawn livenessTicker failed");
+        logErr(std.mem.print(&ebuf, "spawn livenessTicker failed: {s}", .{@errorName(e)}) catch "spawn livenessTicker failed");
     }
 
     // Spawn autoprotect background ticker
     if (std.Thread.spawn(std.Thread.SpawnConfig{}, autoprotectTicker, .{})) |th| {
         th.detach();
     } else |e| {
-        logErr(std.fmt.bufPrint(&ebuf, "spawn autoprotectTicker failed: {s}", .{@errorName(e)}) catch "spawn autoprotectTicker failed");
+        logErr(std.mem.print(&ebuf, "spawn autoprotectTicker failed: {s}", .{@errorName(e)}) catch "spawn autoprotectTicker failed");
     }
 
     // Serve the TCP listener on the main thread via the shared acceptLoop, which
@@ -5274,7 +5274,7 @@ test "fuzz: migrate.isValidDest never crashes and never allows shell/JSON escape
             // Any accepted value must be a clean tcp: target, no shell-exec
             // scheme, no characters that could break the QMP JSON string.
             try std.testing.expect(std.mem.startsWith(u8, dest, "tcp:"));
-            try std.testing.expect(std.mem.indexOfAny(u8, dest, "\"\\") == null);
+            try std.testing.expect(std.mem.findAny(u8, dest, "\"\\") == null);
             for (dest) |ch| try std.testing.expect(ch >= 0x20);
         }
     }
@@ -5283,7 +5283,7 @@ test "fuzz: migrate.isValidDest never crashes and never allows shell/JSON escape
 test "migrate.status: missing prefix returns error JSON" {
     var buf: [512]u8 = undefined;
     const result = migrate.status("GET /api/other HTTP/1.1", &buf);
-    try std.testing.expect(std.mem.indexOf(u8, result, "\"error\"") != null);
+    try std.testing.expect(std.mem.find(u8, result, "\"error\"") != null);
 }
 
 test "migrate.status: idx out of range returns error JSON" {
@@ -5298,7 +5298,7 @@ test "migrate.status: idx out of range returns error JSON" {
         appstate.vms_mutex.unlock();
     }
     const result = migrate.status("GET /api/vms/0/migrate HTTP/1.1", &buf);
-    try std.testing.expect(std.mem.indexOf(u8, result, "\"error\"") != null);
+    try std.testing.expect(std.mem.find(u8, result, "\"error\"") != null);
 }
 
 test "migrate.statusHttpCode: maps status payloads to HTTP codes" {
@@ -5366,9 +5366,11 @@ test "serveHtml: networks response preserves the complete saved configuration" {
     var set = vnet.NetworkSet{};
     for (0..vnet.MAX_VNETS) |i| {
         var name_buf: [16]u8 = undefined;
-        const name = try std.fmt.bufPrint(&name_buf, "VMnet{d}", .{i});
+        const name = try std.mem.print(&name_buf, "VMnet{d}", .{i});
         try std.testing.expect(set.add(name, .nat, "10.0.0.0", "255.255.255.0", false, "", "", ""));
-        set.nets[i].setPortForwards("tcp:8080:80," ** 20);
+        const rule = "tcp:8080:80,";
+        const rules: [20][rule.len]u8 = @splat(rule.*);
+        set.nets[i].setPortForwards(std.mem.asBytes(&rules));
     }
     try vnet.save(&set);
     const expected = try vnet.toJson(&set, std.testing.allocator);
@@ -5634,7 +5636,7 @@ test "fuzz: handleUploadDisk multipart parser never panics on structured input" 
         const fname = fnames[rnd.uintLessThan(usize, fnames.len)];
 
         const quoted = rnd.boolean();
-        const msg = std.fmt.bufPrint(&buf, "POST /api/vms/0/disk2 HTTP/1.1\r\nContent-Length: 200\r\nContent-Type: multipart/form-data; boundary={s}\r\n\r\n" ++
+        const msg = std.mem.print(&buf, "POST /api/vms/0/disk2 HTTP/1.1\r\nContent-Length: 200\r\nContent-Type: multipart/form-data; boundary={s}\r\n\r\n" ++
             "--{s}\r\nContent-Disposition: form-data; name=\"file\"; filename={s}{s}{s}\r\n\r\n" ++
             "PAYLOAD-BYTES\r\n--{s}--\r\n", .{
             bnd[0..bnd_len],
@@ -5698,7 +5700,7 @@ test "logReqErr: emits without crashing on normal and edge inputs" {
     // Control bytes in the request line must not break the single-line invariant.
     logReqErr("export failed", error.AccessDenied, "POST /api/vms/9/export\t\x01\r\nHost: x");
     // Overlong context still returns (falls back to the static context string).
-    const long_ctx = "x" ** 400;
+    const long_ctx = &@as([400:0]u8, @splat('x'));
     logReqErr(long_ctx, error.OutOfMemory, "GET /a");
 }
 
@@ -5710,7 +5712,7 @@ test "logOpErr: emits without crashing on normal and edge inputs" {
     // Control bytes in the VM name must not break the single-line invariant.
     logOpErr("snapshot revert", error.AccessDenied, "vm\n\x01name");
     // Overlong op label still returns (falls back to the static op string).
-    const long_op = "x" ** 400;
+    const long_op = &@as([400:0]u8, @splat('x'));
     logOpErr(long_op, error.OutOfMemory, "vm");
 }
 

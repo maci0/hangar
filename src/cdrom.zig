@@ -162,7 +162,7 @@ test "fuzz: isSafePath accepts nothing it claims is unsafe" {
         }
         const p = input[0..len];
         if (isSafePath(p)) {
-            try std.testing.expect(std.mem.indexOf(u8, p, "..") == null);
+            try std.testing.expect(std.mem.find(u8, p, "..") == null);
             for (p) |ch| try std.testing.expect(ch != ',' and ch >= 0x20 and ch != 0x7f);
         }
     }

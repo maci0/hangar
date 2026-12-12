@@ -19,11 +19,7 @@ pub const IPPROTO_TCP: c_int = 6;
 pub const TCP_NODELAY: c_int = 1;
 
 /// 127.0.0.1 in the in_addr wire format (big-endian byte order in memory).
-/// `[4]u8{127,0,0,1}` bit-cast to u32 IS already network byte order, do NOT
-/// apply nativeToBig on top: the double swap produces 1.0.0.127, a black-hole
-/// address whose SYNs hang forever (this exact bug silently broke the VNC and
-/// SPICE WebSocket relays).
-pub const LOOPBACK_V4: u32 = @bitCast([4]u8{ 127, 0, 0, 1 });
+pub const LOOPBACK_V4: u32 = std.mem.nativeToBig(u32, 0x7f000001);
 
 /// Disable Nagle on a TCP socket. Interactive VNC/SPICE relay traffic is
 /// dominated by small mouse/keyboard packets; without this, Nagle coalescing
@@ -81,9 +77,7 @@ test "netutil: portInUse, a listening port reads as in-use, a refused one free" 
 }
 
 test "netutil: LOOPBACK_V4 has network byte order (127 first in memory)" {
-    const bytes: [4]u8 = @bitCast(LOOPBACK_V4);
-    try std.testing.expectEqual(@as(u8, 127), bytes[0]);
-    try std.testing.expectEqual(@as(u8, 1), bytes[3]);
+    try std.testing.expectEqual([4]u8{ 127, 0, 0, 1 }, std.mem.toBytes(LOOPBACK_V4));
 }
 
 test "netutil: constants have their documented POSIX/Linux values" {

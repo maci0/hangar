@@ -26,7 +26,7 @@ pub fn validateTag(tag: []const u8) bool {
     for (tag) |b| {
         if (b < 0x20) return false; // reject control characters
     }
-    if (std.mem.indexOf(u8, tag, "..") != null) return false;
+    if (std.mem.find(u8, tag, "..") != null) return false;
     return true;
 }
 
@@ -247,7 +247,7 @@ test "fuzz: validateTag accepts nothing it claims is unsafe" {
         if (validateTag(tag)) {
             try std.testing.expect(tag.len != 0 and tag.len <= MAX_TAG_LEN);
             for (tag) |b| try std.testing.expect(b >= 0x20);
-            try std.testing.expect(std.mem.indexOf(u8, tag, "..") == null);
+            try std.testing.expect(std.mem.find(u8, tag, "..") == null);
         }
     }
 }

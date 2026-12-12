@@ -149,14 +149,14 @@ test "ovf: descriptor contains required envelope elements" {
     };
     const xml = try buildDescriptor(spec, &buf);
     try t.expect(std.mem.startsWith(u8, xml, "<?xml"));
-    try t.expect(std.mem.indexOf(u8, xml, "<Envelope") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "</Envelope>") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "test-disk1.vmdk") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "Test VM") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "ovf:size=\"1234567\"") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "<rasd:VirtualQuantity>4</rasd:VirtualQuantity>") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "<rasd:VirtualQuantity>4096</rasd:VirtualQuantity>") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "E1000") != null);
+    try t.expect(std.mem.find(u8, xml, "<Envelope") != null);
+    try t.expect(std.mem.find(u8, xml, "</Envelope>") != null);
+    try t.expect(std.mem.find(u8, xml, "test-disk1.vmdk") != null);
+    try t.expect(std.mem.find(u8, xml, "Test VM") != null);
+    try t.expect(std.mem.find(u8, xml, "ovf:size=\"1234567\"") != null);
+    try t.expect(std.mem.find(u8, xml, "<rasd:VirtualQuantity>4</rasd:VirtualQuantity>") != null);
+    try t.expect(std.mem.find(u8, xml, "<rasd:VirtualQuantity>4096</rasd:VirtualQuantity>") != null);
+    try t.expect(std.mem.find(u8, xml, "E1000") != null);
 }
 
 test "ovf: CPU quantity includes every socket and matches QEMU limits" {
@@ -180,10 +180,10 @@ test "ovf: CPU quantity includes every socket and matches QEMU limits" {
             .has_network = false,
         }, &buf);
         var expected_buf: [160]u8 = undefined;
-        const quantity = try std.fmt.bufPrint(&expected_buf, "<rasd:ResourceType>3</rasd:ResourceType><rasd:VirtualQuantity>{d}</rasd:VirtualQuantity>", .{case.total});
-        try t.expect(std.mem.indexOf(u8, xml, quantity) != null);
-        const label = try std.fmt.bufPrint(&expected_buf, "<rasd:ElementName>{d} virtual CPU(s)</rasd:ElementName>", .{case.total});
-        try t.expect(std.mem.indexOf(u8, xml, label) != null);
+        const quantity = try std.mem.print(&expected_buf, "<rasd:ResourceType>3</rasd:ResourceType><rasd:VirtualQuantity>{d}</rasd:VirtualQuantity>", .{case.total});
+        try t.expect(std.mem.find(u8, xml, quantity) != null);
+        const label = try std.mem.print(&expected_buf, "<rasd:ElementName>{d} virtual CPU(s)</rasd:ElementName>", .{case.total});
+        try t.expect(std.mem.find(u8, xml, label) != null);
     }
 }
 
@@ -199,8 +199,8 @@ test "ovf: no network omits the Ethernet item + NetworkSection" {
         .has_network = false,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "NetworkSection") == null);
-    try t.expect(std.mem.indexOf(u8, xml, "E1000") == null);
+    try t.expect(std.mem.find(u8, xml, "NetworkSection") == null);
+    try t.expect(std.mem.find(u8, xml, "E1000") == null);
 }
 
 test "ovf: name with XML metacharacters is escaped" {
@@ -215,8 +215,8 @@ test "ovf: name with XML metacharacters is escaped" {
         .has_network = false,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "a&lt;b&gt;&amp;&quot;c&apos;") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "<b>") == null);
+    try t.expect(std.mem.find(u8, xml, "a&lt;b&gt;&amp;&quot;c&apos;") != null);
+    try t.expect(std.mem.find(u8, xml, "<b>") == null);
 }
 
 test "fuzz: buildDescriptor never crashes on random specs" {
@@ -261,7 +261,7 @@ test "ovf: zero disk capacity" {
         .has_network = false,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "capacity=\"0\"") != null);
+    try t.expect(std.mem.find(u8, xml, "capacity=\"0\"") != null);
 }
 
 test "ovf: max u64 disk capacity" {
@@ -276,7 +276,7 @@ test "ovf: max u64 disk capacity" {
         .has_network = false,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "capacity=\"18446744073709551615\"") != null);
+    try t.expect(std.mem.find(u8, xml, "capacity=\"18446744073709551615\"") != null);
 }
 
 test "ovf: name with only safe characters" {
@@ -291,7 +291,7 @@ test "ovf: name with only safe characters" {
         .has_network = false,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "SimpleVM_2024-v2") != null);
+    try t.expect(std.mem.find(u8, xml, "SimpleVM_2024-v2") != null);
 }
 
 test "ovf: network section omitted when has_network is false" {
@@ -306,7 +306,7 @@ test "ovf: network section omitted when has_network is false" {
         .has_network = false,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "NetworkSection") == null);
+    try t.expect(std.mem.find(u8, xml, "NetworkSection") == null);
 }
 
 test "ovf: network section present when has_network is true" {
@@ -321,7 +321,7 @@ test "ovf: network section present when has_network is true" {
         .has_network = true,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "E1000") != null);
+    try t.expect(std.mem.find(u8, xml, "E1000") != null);
 }
 
 test "ovf: dual disk descriptor includes file2 + vmdisk2 + Hard Disk 2" {
@@ -339,14 +339,14 @@ test "ovf: dual disk descriptor includes file2 + vmdisk2 + Hard Disk 2" {
         .disk2_size_bytes = 3000000,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "file2") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "disk2.vmdk") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "vmdisk2") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "Hard Disk 2") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "ovf:size=\"3000000\"") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "capacity=\"5368709120\"") != null);
+    try t.expect(std.mem.find(u8, xml, "file2") != null);
+    try t.expect(std.mem.find(u8, xml, "disk2.vmdk") != null);
+    try t.expect(std.mem.find(u8, xml, "vmdisk2") != null);
+    try t.expect(std.mem.find(u8, xml, "Hard Disk 2") != null);
+    try t.expect(std.mem.find(u8, xml, "ovf:size=\"3000000\"") != null);
+    try t.expect(std.mem.find(u8, xml, "capacity=\"5368709120\"") != null);
     // Ethernet InstanceID should be 6 when disk2 is present.
-    try t.expect(std.mem.indexOf(u8, xml, "<rasd:InstanceID>6</rasd:InstanceID>") != null);
+    try t.expect(std.mem.find(u8, xml, "<rasd:InstanceID>6</rasd:InstanceID>") != null);
 }
 
 test "ovf: dual disk without network, InstanceID 5 is disk2, no Ethernet" {
@@ -364,9 +364,9 @@ test "ovf: dual disk without network, InstanceID 5 is disk2, no Ethernet" {
         .disk2_size_bytes = 50,
     };
     const xml = try buildDescriptor(spec, &buf);
-    try t.expect(std.mem.indexOf(u8, xml, "vmdisk2") != null);
-    try t.expect(std.mem.indexOf(u8, xml, "E1000") == null);
-    try t.expect(std.mem.indexOf(u8, xml, "NetworkSection") == null);
+    try t.expect(std.mem.find(u8, xml, "vmdisk2") != null);
+    try t.expect(std.mem.find(u8, xml, "E1000") == null);
+    try t.expect(std.mem.find(u8, xml, "NetworkSection") == null);
 }
 
 test "fuzz: esc function handles all byte values" {

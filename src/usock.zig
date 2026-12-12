@@ -40,8 +40,8 @@ pub const UnixStream = struct {
         _ = c.fcntl(fd, F_SETFL, flags | O_NONBLOCK);
         const connected = blk: {
             if (c.connect(fd, @ptrCast(&addr), addrlen) == 0) break :blk true;
-            if (c._errno().* != @intFromEnum(c.E.INPROGRESS) and
-                c._errno().* != @intFromEnum(c.E.AGAIN)) break :blk false;
+            if (c._errno().* != @backingInt(c.E.INPROGRESS) and
+                c._errno().* != @backingInt(c.E.AGAIN)) break :blk false;
             var pfd = c.pollfd{ .fd = fd, .events = c.POLL.OUT, .revents = 0 };
             const pr = c.poll(@ptrCast(&pfd), 1, CONNECT_TIMEOUT_MS);
             if (pr <= 0) break :blk false;
@@ -101,7 +101,7 @@ const testing = std.testing;
 
 test "usock: connect/write/read/close round-trip over a real listener" {
     var path_buf: [108]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-usock-test-{d}.sock", .{c.getpid()});
+    const path = try std.mem.printSentinel(&path_buf, "/tmp/hangar-usock-test-{d}.sock", .{c.getpid()}, 0);
     _ = c.unlink(path.ptr);
 
     const srv = c.socket(c.AF.UNIX, c.SOCK.STREAM, 0);
@@ -142,7 +142,7 @@ test "usock: connect/write/read/close round-trip over a real listener" {
 
 test "usock: connect to a listener that never accepts times out" {
     var path_buf: [108]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-usock-noaccept-{d}.sock", .{c.getpid()});
+    const path = try std.mem.printSentinel(&path_buf, "/tmp/hangar-usock-noaccept-{d}.sock", .{c.getpid()}, 0);
     _ = c.unlink(path.ptr);
 
     const srv = c.socket(c.AF.UNIX, c.SOCK.STREAM, 0);
@@ -175,7 +175,7 @@ test "usock: connect to a listener that never accepts times out" {
 
 test "usock: connect to nonexistent path fails" {
     var path_buf: [108]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-usock-nope-{d}.sock", .{c.getpid()});
+    const path = try std.mem.printSentinel(&path_buf, "/tmp/hangar-usock-nope-{d}.sock", .{c.getpid()}, 0);
     _ = c.unlink(path.ptr);
     if (UnixStream.connect(path)) |stream| {
         stream.close();
@@ -188,7 +188,7 @@ test "usock: connect to nonexistent path fails" {
 }
 
 test "usock: overly long path is rejected before any syscall" {
-    const long = "/tmp/" ++ ("x" ** 200);
+    const long = "/tmp/" ++ (&@as([200:0]u8, @splat('x')));
     try testing.expectError(error.NameTooLong, UnixStream.connect(long));
 }
 

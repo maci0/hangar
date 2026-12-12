@@ -36,7 +36,7 @@ pub fn configPort(value: ?[]const u8) error{InvalidPort}!u16 {
 /// Parse a port from a host:port tail, stopping at an optional trailing path.
 /// Falls back to DEFAULT_PORT on a missing or invalid value.
 fn parsePort(s: []const u8) u16 {
-    const end = std.mem.indexOfScalar(u8, s, '/') orelse s.len;
+    const end = std.mem.findScalar(u8, s, '/') orelse s.len;
     return std.fmt.parseInt(u16, s[0..end], 10) catch DEFAULT_PORT;
 }
 
@@ -62,7 +62,7 @@ fn connectWithTimeout(fd: c.fd_t, addr: *const c.sockaddr, addrlen: c.socklen_t,
     defer _ = c.fcntl(fd, F_SETFL, flags); // restore original (blocking) mode
 
     if (c.connect(fd, addr, addrlen) == 0) return true;
-    if (c._errno().* != @intFromEnum(c.E.INPROGRESS)) return false;
+    if (c._errno().* != @backingInt(c.E.INPROGRESS)) return false;
 
     var pfd = c.pollfd{ .fd = fd, .events = c.POLL.OUT, .revents = 0 };
     const pr = c.poll(@ptrCast(&pfd), 1, @intCast(ms));
@@ -85,10 +85,10 @@ pub const Proto = enum {
 /// Parsed connection URL.
 pub const Url = struct {
     proto: Proto,
-    host: [128]u8 = [_]u8{0} ** 128,
+    host: [128]u8 = @splat(0),
     host_len: usize = 0,
     port: u16 = DEFAULT_PORT,
-    path: [256]u8 = [_]u8{0} ** 256,
+    path: [256]u8 = @splat(0),
     path_len: usize = 0,
 
     pub fn parse(s: []const u8) ?Url {
@@ -101,7 +101,7 @@ pub const Url = struct {
         } else if (std.mem.startsWith(u8, s, "http://")) {
             u.proto = .tcp;
             rest = s["http://".len..];
-        } else if (std.mem.indexOf(u8, s, "://") != null) {
+        } else if (std.mem.find(u8, s, "://") != null) {
             // A scheme separator is present but matched none of the supported
             // schemes (e.g. https://, ftp://, a typo). Reject so the caller can
             // surface a clear "invalid server URL" diagnostic instead of silently
@@ -114,15 +114,15 @@ pub const Url = struct {
 
         if (u.proto == .unix) {
             u.path_len = @min(rest.len, u.path.len);
-            std.mem.copyForwards(u8, &u.path, rest[0..u.path_len]);
+            @memcpy(u.path[0..u.path_len], rest[0..u.path_len]);
             return u;
         }
         // TCP: parse host:port.  IPv6 addresses are wrapped in brackets: [::1]:9080.
         if (rest.len > 0 and rest[0] == '[') {
-            if (std.mem.indexOfScalar(u8, rest, ']')) |rbracket| {
+            if (std.mem.findScalar(u8, rest, ']')) |rbracket| {
                 const host_slice = rest[1..rbracket];
                 u.host_len = @min(host_slice.len, u.host.len);
-                std.mem.copyForwards(u8, &u.host, host_slice[0..u.host_len]);
+                @memcpy(u.host[0..u.host_len], host_slice[0..u.host_len]);
                 const after = rest[rbracket + 1 ..];
                 if (after.len > 0 and after[0] == ':') {
                     u.port = parsePort(after[1..]);
@@ -130,13 +130,13 @@ pub const Url = struct {
                 return u;
             }
         }
-        if (std.mem.indexOfScalar(u8, rest, ':')) |colon| {
+        if (std.mem.findScalar(u8, rest, ':')) |colon| {
             u.host_len = @min(colon, u.host.len);
-            std.mem.copyForwards(u8, &u.host, rest[0..u.host_len]);
+            @memcpy(u.host[0..u.host_len], rest[0..u.host_len]);
             u.port = parsePort(rest[colon + 1 ..]);
         } else {
             u.host_len = @min(rest.len, u.host.len);
-            std.mem.copyForwards(u8, &u.host, rest[0..u.host_len]);
+            @memcpy(u.host[0..u.host_len], rest[0..u.host_len]);
         }
         return u;
     }
@@ -150,7 +150,7 @@ const parseContentLength = httpreq.parseContentLength;
 pub const Connection = struct {
     proto: Proto,
     fd: c.fd_t = -1,
-    host: [128]u8 = [_]u8{0} ** 128,
+    host: [128]u8 = @splat(0),
     host_len: usize = 0,
     /// The parsed URL, retained so each request can redial: the daemon answers
     /// with `Connection: close`, so a socket is single-use. A CLI command that
@@ -163,7 +163,7 @@ pub const Connection = struct {
     pub fn connect(url: *const Url) ?Connection {
         var conn = Connection{ .proto = url.proto, .url = url.* };
         conn.host_len = url.host_len;
-        std.mem.copyForwards(u8, &conn.host, url.host[0..url.host_len]);
+        @memcpy(conn.host[0..url.host_len], url.host[0..url.host_len]);
         conn.fd = dial(&conn.url);
         if (conn.fd < 0) return null;
         return conn;
@@ -231,7 +231,7 @@ pub const Connection = struct {
             const n = c.read(self.fd, hbuf[hlen..].ptr, hbuf.len - hlen);
             if (n <= 0) break;
             hlen += @intCast(n);
-            if (std.mem.indexOf(u8, hbuf[0..hlen], "\r\n\r\n")) |pos| {
+            if (std.mem.find(u8, hbuf[0..hlen], "\r\n\r\n")) |pos| {
                 hdr_end = pos + 4;
                 break;
             }
@@ -239,7 +239,7 @@ pub const Connection = struct {
         const he = hdr_end orelse return error.NoHeaders;
         const headers = hbuf[0..he];
         // Status line: "HTTP/1.x NNN ..."
-        const sp = std.mem.indexOfScalar(u8, headers, ' ') orelse return error.BadStatus;
+        const sp = std.mem.findScalar(u8, headers, ' ') orelse return error.BadStatus;
         const code = std.fmt.parseInt(u16, headers[sp + 1 .. sp + 4], 10) catch return error.BadStatus;
         if (code >= 400) return error.HttpError;
         const clen = parseContentLength(headers) orelse return error.NoContentLength;
@@ -300,9 +300,9 @@ fn connectTcpFd(url: *const Url) c.fd_t {
     hints.family = c.AF.UNSPEC;
     hints.socktype = c.SOCK.STREAM;
     var res: ?*c.addrinfo = null;
-    var host_buf: [128]u8 = [_]u8{0} ** 128;
-    const host_z = std.fmt.bufPrintZ(&host_buf, "{s}", .{url.host[0..url.host_len]}) catch return -1;
-    if (@intFromEnum(c.getaddrinfo(host_z, null, &hints, &res)) != 0) return -1;
+    var host_buf: [128]u8 = @splat(0);
+    const host_z = std.mem.printSentinel(&host_buf, "{s}", .{url.host[0..url.host_len]}, 0) catch return -1;
+    if (@backingInt(c.getaddrinfo(host_z, null, &hints, &res)) != 0) return -1;
     defer if (res) |r| c.freeaddrinfo(r);
 
     return connectChain(res, url.port);
@@ -333,7 +333,7 @@ fn connectResolved(ai: *c.addrinfo, port: u16) c.fd_t {
         in6: c.sockaddr.in6,
         raw: [128]u8,
     };
-    var addr: SockAddrUnion = .{ .raw = [_]u8{0} ** 128 };
+    var addr: SockAddrUnion = .{ .raw = @splat(0) };
     if (ai.addrlen > 128) return -1;
     // Copy through a byte pointer, not asBytes(ai_addr): `c.sockaddr` is the
     // 16-byte generic struct, while ai.addrlen is the real length of what
@@ -366,7 +366,7 @@ fn writeAll(fd: c.fd_t, data: []const u8) !void {
     var off: usize = 0;
     while (off < data.len) {
         const n = c.write(fd, data[off..].ptr, data.len - off);
-        if (n < 0 and c._errno().* == @intFromEnum(c.E.INTR)) continue;
+        if (n < 0 and c._errno().* == @backingInt(c.E.INTR)) continue;
         if (n <= 0) return error.WriteFailed;
         off += @intCast(n);
     }
@@ -402,7 +402,7 @@ pub fn apiKey() error{InvalidApiKey}![]const u8 {
 /// daemon requires on every state-changing endpoint, is unit-testable without
 /// a live socket. Returns null if `buf` is too small.
 fn buildHttpRequest(buf: []u8, method: []const u8, path: []const u8, host: []const u8, key: []const u8, body_len: usize) ?[:0]u8 {
-    return std.fmt.bufPrintZ(buf, "{s} {s} HTTP/1.0\r\nHost: {s}\r\nX-API-Key: {s}\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{ method, path, host, key, body_len }) catch null;
+    return std.mem.printSentinel(buf, "{s} {s} HTTP/1.0\r\nHost: {s}\r\nX-API-Key: {s}\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{ method, path, host, key, body_len }, 0) catch null;
 }
 
 fn httpRequest(fd: c.fd_t, host: []const u8, method: []const u8, path: []const u8, body: ?[]const u8, out: []u8) usize {
@@ -424,10 +424,10 @@ fn httpRequest(fd: c.fd_t, host: []const u8, method: []const u8, path: []const u
         if (n <= 0) break;
         total += @intCast(n);
     }
-    if (std.mem.indexOf(u8, out[0..total], "\r\n\r\n")) |pos| {
+    if (std.mem.find(u8, out[0..total], "\r\n\r\n")) |pos| {
         const body_start = pos + 4;
         const body_bytes = out[body_start..total];
-        std.mem.copyForwards(u8, out, body_bytes);
+        @memmove(out[0..body_bytes.len], body_bytes);
         return body_bytes.len;
     }
     return total;
@@ -486,7 +486,7 @@ test "Connection.requestToFd limits buffered body bytes to Content-Length" {
         setFdTimeout(conn.fd, CLIENT_IO_TIMEOUT_MS);
 
         var response_buf: [128]u8 = undefined;
-        const response = try std.fmt.bufPrint(&response_buf, "HTTP/1.0 200 OK\r\nContent-Length: {d}\r\n\r\narchive", .{body_len});
+        const response = try std.mem.print(&response_buf, "HTTP/1.0 200 OK\r\nContent-Length: {d}\r\n\r\narchive", .{body_len});
         try writeAll(fds[1], response);
         try std.testing.expectEqual(@as(c_int, 0), c.shutdown(fds[1], 1));
 
@@ -591,7 +591,7 @@ test "Url parse: IPv6 with brackets, default port, trailing slash" {
 
 test "Connection.connect: oversized Unix paths do not retain sockets" {
     for ([_]usize{ 108, 109, 256 }) |len| {
-        const path = "unix://" ++ ("x" ** 256);
+        const path = "unix://" ++ (&@as([256:0]u8, @splat('x')));
         const url = Url.parse(path[0 .. "unix://".len + len]).?;
         for (0..8) |_| {
             const before = c.socket(c.AF.UNIX, c.SOCK.STREAM, 0);
@@ -640,9 +640,9 @@ test "buildHttpRequest: includes X-API-Key and core headers" {
     var buf: [512]u8 = undefined;
     const req = buildHttpRequest(&buf, "POST", "/api/vms/0/power", "127.0.0.1:9080", "secret", 0).?;
     try std.testing.expect(std.mem.startsWith(u8, req, "POST /api/vms/0/power HTTP/1.0\r\n"));
-    try std.testing.expect(std.mem.indexOf(u8, req, "\r\nX-API-Key: secret\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, req, "\r\nHost: 127.0.0.1:9080\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, req, "\r\nContent-Length: 0\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, req, "\r\nX-API-Key: secret\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, req, "\r\nHost: 127.0.0.1:9080\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, req, "\r\nContent-Length: 0\r\n") != null);
     try std.testing.expect(std.mem.endsWith(u8, req, "\r\n\r\n"));
 }
 
@@ -789,7 +789,7 @@ test "Connection.connect + request: TCP round-trip via localhost" {
 
     // Connect and send a request.
     var host_buf: [32]u8 = undefined;
-    const host = try std.fmt.bufPrint(&host_buf, "http://127.0.0.1:{d}", .{port});
+    const host = try std.mem.print(&host_buf, "http://127.0.0.1:{d}", .{port});
     const url = Url.parse(host) orelse return error.ParseFailed;
     var conn = Connection.connect(&url) orelse return error.ConnectFailed;
     defer conn.close();
@@ -797,7 +797,7 @@ test "Connection.connect + request: TCP round-trip via localhost" {
     var resp: [256]u8 = undefined;
     const n = conn.request("GET", "/api/status", null, &resp);
     try std.testing.expect(n > 0);
-    try std.testing.expect(std.mem.indexOf(u8, resp[0..n], "{\"ok\":true}") != null);
+    try std.testing.expect(std.mem.find(u8, resp[0..n], "{\"ok\":true}") != null);
 }
 
 test "Connection.request redials for a second request (Connection: close)" {
@@ -833,14 +833,14 @@ test "Connection.request redials for a second request (Connection: close)" {
                 setFdTimeout(cfd, CLIENT_IO_TIMEOUT_MS);
                 var dump: [512]u8 = undefined;
                 var used: usize = 0;
-                while (std.mem.indexOf(u8, dump[0..used], "\r\n\r\n") == null) {
+                while (std.mem.find(u8, dump[0..used], "\r\n\r\n") == null) {
                     if (used == dump.len) return;
                     const n = c.read(cfd, dump[used..].ptr, dump.len - used);
                     if (n <= 0) return;
                     used += @intCast(n);
                 }
                 if (!std.mem.startsWith(u8, dump[0..used], request_lines[i])) return;
-                const resp = std.fmt.bufPrint(&dump, "HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Length: {d}\r\n\r\n{s}", .{ bodies[i].len, bodies[i] }) catch return;
+                const resp = std.mem.print(&dump, "HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Length: {d}\r\n\r\n{s}", .{ bodies[i].len, bodies[i] }) catch return;
                 writeAll(cfd, resp) catch return;
             }
         }
@@ -852,7 +852,7 @@ test "Connection.request redials for a second request (Connection: close)" {
     }
 
     var host_buf: [32]u8 = undefined;
-    const host = try std.fmt.bufPrint(&host_buf, "http://127.0.0.1:{d}", .{port});
+    const host = try std.mem.print(&host_buf, "http://127.0.0.1:{d}", .{port});
     const url = Url.parse(host) orelse return error.ParseFailed;
     var conn = Connection.connect(&url) orelse return error.ConnectFailed;
     defer conn.close();
@@ -871,7 +871,7 @@ test "Connection.request over Unix sends valid HTTP (regression: no //api framin
     // bug emitted "METHOD /<path>" (yielding "//api/...", no headers), which the
     // server rejected, this guards the request the client actually sends.
     var path_buf: [64]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-transport-utest-{d}.sock", .{c.getpid()});
+    const path = try std.mem.printSentinel(&path_buf, "/tmp/hangar-transport-utest-{d}.sock", .{c.getpid()}, 0);
     _ = c.unlink(path.ptr);
     const lfd = c.socket(c.AF.UNIX, c.SOCK.STREAM, 0);
     if (lfd < 0) return error.SkipZigTest;
@@ -900,7 +900,7 @@ test "Connection.request over Unix sends valid HTTP (regression: no //api framin
                 if (m <= 0) return;
                 ctx.req_len.* += @intCast(m);
                 const request = ctx.req[0..ctx.req_len.*];
-                if (std.mem.indexOf(u8, request, "\r\n\r\n")) |end| {
+                if (std.mem.find(u8, request, "\r\n\r\n")) |end| {
                     const body_len = parseContentLength(request[0 .. end + 4]) orelse return;
                     if (request.len - end - 4 >= body_len) break;
                 }
@@ -919,7 +919,7 @@ test "Connection.request over Unix sends valid HTTP (regression: no //api framin
     }
 
     var url_buf: [64]u8 = undefined;
-    const urlstr = try std.fmt.bufPrint(&url_buf, "unix://{s}", .{path});
+    const urlstr = try std.mem.print(&url_buf, "unix://{s}", .{path});
     const url = Url.parse(urlstr) orelse return error.ParseFailed;
     var conn = Connection.connect(&url) orelse return error.ConnectFailed;
     defer conn.close();
@@ -928,13 +928,13 @@ test "Connection.request over Unix sends valid HTTP (regression: no //api framin
     const n = conn.request("POST", "/api/vms/0/power", "x=1", &resp);
 
     try std.testing.expect(n > 0);
-    try std.testing.expect(std.mem.indexOf(u8, resp[0..n], "{\"ok\":true}") != null);
+    try std.testing.expect(std.mem.find(u8, resp[0..n], "{\"ok\":true}") != null);
 
     const sent = reqbuf[0..reqlen];
     try std.testing.expect(std.mem.startsWith(u8, sent, "POST /api/vms/0/power HTTP/1.0\r\n"));
-    try std.testing.expect(std.mem.indexOf(u8, sent, "\r\nHost: ") != null);
-    try std.testing.expect(std.mem.indexOf(u8, sent, "\r\nX-API-Key: ") != null);
-    try std.testing.expect(std.mem.indexOf(u8, sent, "//api/") == null);
+    try std.testing.expect(std.mem.find(u8, sent, "\r\nHost: ") != null);
+    try std.testing.expect(std.mem.find(u8, sent, "\r\nX-API-Key: ") != null);
+    try std.testing.expect(std.mem.find(u8, sent, "//api/") == null);
 }
 
 test "fuzz: Url.parse never panics on random inputs" {
@@ -963,7 +963,7 @@ test "transport: connectTcpFd dials an IPv6 listener (sockaddr_in6 is 28 bytes)"
     defer _ = c.close(fd);
     var addr: c.sockaddr.in6 = std.mem.zeroes(c.sockaddr.in6);
     addr.family = c.AF.INET6;
-    addr.addr = [_]u8{0} ** 15 ++ [_]u8{1}; // ::1
+    addr.addr = @as([15]u8, @splat(0)) ++ [_]u8{1}; // ::1
     addr.port = 0; // OS-assigned ephemeral
     if (c.bind(fd, @ptrCast(&addr), @sizeOf(c.sockaddr.in6)) != 0 or c.listen(fd, 1) != 0) {
         return error.SkipZigTest; // no IPv6 loopback here

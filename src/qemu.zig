@@ -53,7 +53,7 @@ fn exitedClean(status: c_int) bool {
 /// Build a null-terminated C `argv` array from a Zig slice.
 fn buildCArgv(argv: []const []const u8, arena: std.mem.Allocator) ![:null]?[*:0]const u8 {
     const out = try arena.allocSentinel(?[*:0]const u8, argv.len, null);
-    for (argv, 0..) |a, i| out[i] = (try arena.dupeZ(u8, a)).ptr;
+    for (argv, 0..) |a, i| out[i] = (try arena.dupeSentinel(u8, a, 0)).ptr;
     return out;
 }
 
@@ -65,7 +65,7 @@ fn waitExitClean(pid: c_int) !void {
     while (true) {
         const rc = std.c.waitpid(pid, &status, 0);
         if (rc < 0) {
-            if (std.c._errno().* == @intFromEnum(std.c.E.INTR)) continue;
+            if (std.c._errno().* == @backingInt(std.c.E.INTR)) continue;
             return QemuError.ProcessFailed;
         }
         break;
@@ -83,7 +83,7 @@ pub fn runWait(argv: []const []const u8, allocator: std.mem.Allocator, err_path:
 /// hand-rolled extractor for `qemu-img info --output=json`, since std.json is
 /// banned project-wide). Returns null if the key or a number isn't found.
 pub fn parseJsonU64(text: []const u8, key: []const u8) ?u64 {
-    const at = std.mem.indexOf(u8, text, key) orelse return null;
+    const at = std.mem.find(u8, text, key) orelse return null;
     var i = at + key.len;
     while (i < text.len and (text[i] == ' ' or text[i] == ':' or text[i] == '\t')) i += 1;
     const start = i;
@@ -396,17 +396,17 @@ fn hangarConfigHome() ?[]const u8 {
 /// it is safe in a `-drive file=` property. Null if no config home is set.
 pub fn secbootVarsPath(name: []const u8, buf: []u8) ?[:0]const u8 {
     const home = hangarConfigHome() orelse return null;
-    return std.fmt.bufPrintZ(buf, "{s}/.config/hangar/nvram/{s}.fd", .{ home, name }) catch null;
+    return std.mem.printSentinel(buf, "{s}/.config/hangar/nvram/{s}.fd", .{ home, name }, 0) catch null;
 }
 
 /// Emit the split-pflash drives for Secure Boot: read-only CODE (unit 0) and a
 /// writable per-VM VARS NVRAM (unit 1). Factored out so the arg construction is
 /// unit-testable with explicit paths independent of the host's firmware.
 fn buildSecureBootDrives(args: *std.ArrayList([]const u8), alloc: std.mem.Allocator, bufs: *ArgBuffers, code: []const u8, vars: []const u8) !void {
-    const code_str = try std.fmt.bufPrint(&bufs.pflash_code_buf, "if=pflash,unit=0,format=raw,readonly=on,file={s}", .{code});
+    const code_str = try std.mem.print(&bufs.pflash_code_buf, "if=pflash,unit=0,format=raw,readonly=on,file={s}", .{code});
     try args.append(alloc, "-drive");
     try args.append(alloc, code_str);
-    const vars_str = try std.fmt.bufPrint(&bufs.pflash_vars_buf, "if=pflash,unit=1,format=raw,file={s}", .{vars});
+    const vars_str = try std.mem.print(&bufs.pflash_vars_buf, "if=pflash,unit=1,format=raw,file={s}", .{vars});
     try args.append(alloc, "-drive");
     try args.append(alloc, vars_str);
 }
@@ -438,7 +438,7 @@ pub fn generateUefiVars(config: *const vm.VmConfig, allocator: std.mem.Allocator
     const tmpl = findOvmfVarsTemplate() orelse return QemuError.OvmfNotFound;
     const home = hangarConfigHome() orelse return error.PathTooLong;
     var dir_buf: [512]u8 = undefined;
-    const dir = std.fmt.bufPrint(&dir_buf, "{s}/.config/hangar/nvram", .{home}) catch return error.PathTooLong;
+    const dir = std.mem.print(&dir_buf, "{s}/.config/hangar/nvram", .{home}) catch return error.PathTooLong;
     runWait(&.{ "mkdir", "-p", dir }, allocator, null) catch {};
     try runWait(&.{ "cp", tmpl, vars }, allocator, null);
 }
@@ -468,7 +468,7 @@ fn findVirtioWinIsoInto(dest: []u8) ?[]const u8 {
         _ = virtio_mutex.lock();
         defer virtio_mutex.unlock();
         if (appio.getenv("HOME")) |home| {
-            const p = std.fmt.bufPrint(&virtio_buf, "{s}/Downloads/virtio-win.iso", .{home}) catch return null;
+            const p = std.mem.print(&virtio_buf, "{s}/Downloads/virtio-win.iso", .{home}) catch return null;
             if (std.Io.Dir.cwd().access(appio.io(), p, .{})) {
                 const len = @min(dest.len, p.len);
                 @memcpy(dest[0..len], p[0..len]);
@@ -519,9 +519,9 @@ const ArgBuffers = struct {
     incoming_buf: [vm.MAX_PATH + 64]u8 = undefined,
     shared_buf: [vm.MAX_PATH + 128]u8 = undefined,
     disk2_buf: [vm.MAX_PATH + 64]u8 = undefined,
-    extra_disk_bufs: [vm.MAX_EXTRA_DISKS][vm.MAX_PATH + 64]u8 = [_][vm.MAX_PATH + 64]u8{[_]u8{0} ** (vm.MAX_PATH + 64)} ** vm.MAX_EXTRA_DISKS,
+    extra_disk_bufs: [vm.MAX_EXTRA_DISKS][vm.MAX_PATH + 64]u8 = @splat(@splat(0)),
     usb_buf: [128]u8 = undefined,
-    nic_dev_buf: [vm.MAX_NICS][192]u8 = [_][192]u8{[_]u8{0} ** 192} ** vm.MAX_NICS,
+    nic_dev_buf: [vm.MAX_NICS][192]u8 = @splat(@splat(0)),
     floppy_buf: [vm.MAX_PATH + 64]u8 = undefined,
     disp_buf: [32]u8 = undefined,
     watchdog_buf: [32]u8 = undefined,
@@ -550,24 +550,24 @@ fn appendExtraNic(
     // (argument injection, CWE-88). An invalid MAC falls through to the
     // auto-assigned form rather than poisoning the device string.
     if (mac.len > 0 and vm.isValidMac(mac)) {
-        const dev = try std.fmt.bufPrint(dev_buf, "virtio-net-pci,netdev={s},mac={s}", .{ id, mac });
+        const dev = try std.mem.print(dev_buf, "virtio-net-pci,netdev={s},mac={s}", .{ id, mac });
         try args.append(alloc, dev);
     } else {
-        const dev = try std.fmt.bufPrint(dev_buf, "virtio-net-pci,netdev={s}", .{id});
+        const dev = try std.mem.print(dev_buf, "virtio-net-pci,netdev={s}", .{id});
         try args.append(alloc, dev);
     }
     try args.append(alloc, "-netdev");
     switch (mode) {
         .user => {
-            const nd = try std.fmt.bufPrint(dev_buf[64..], "user,id={s}", .{id});
+            const nd = try std.mem.print(dev_buf[64..], "user,id={s}", .{id});
             try args.append(alloc, nd);
         },
         .bridge => {
-            const nd = try std.fmt.bufPrint(dev_buf[64..], "bridge,id={s},br=br0", .{id});
+            const nd = try std.mem.print(dev_buf[64..], "bridge,id={s},br=br0", .{id});
             try args.append(alloc, nd);
         },
         .gvproxy => {
-            const nd = try std.fmt.bufPrint(dev_buf[64..], "stream,id={s},addr.type=unix,addr.path={s}", .{ id, gvproxy_qemu_socket });
+            const nd = try std.mem.print(dev_buf[64..], "stream,id={s},addr.type=unix,addr.path={s}", .{ id, gvproxy_qemu_socket });
             try args.append(alloc, nd);
         },
         .none => unreachable, // filtered at function entry above
@@ -579,14 +579,14 @@ fn appendExtraNic(
 /// requested (the correct way to drive multi-monitor on one virtio/qxl device).
 fn gpuDeviceStr(buf: []u8, base: []const u8, res: vm.DisplayResolution, heads: u32) ![]const u8 {
     var p: usize = 0;
-    const b = try std.fmt.bufPrint(buf[p..], "{s}", .{base});
+    const b = try std.mem.print(buf[p..], "{s}", .{base});
     p += b.len;
     if (res != .auto) {
-        const r = try std.fmt.bufPrint(buf[p..], ",xres={d},yres={d}", .{ res.xres(), res.yres() });
+        const r = try std.mem.print(buf[p..], ",xres={d},yres={d}", .{ res.xres(), res.yres() });
         p += r.len;
     }
     if (heads > 1) {
-        const m = try std.fmt.bufPrint(buf[p..], ",max_outputs={d}", .{heads});
+        const m = try std.mem.print(buf[p..], ",max_outputs={d}", .{heads});
         p += m.len;
     }
     return buf[0..p];
@@ -612,9 +612,9 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     const accel_cli: []const u8 = if (config.accel == .auto) "kvm:tcg" else std.mem.span(config.accel.toStr());
     try args.append(alloc, "-machine");
     const mach_str = if (config.secure_boot)
-        try std.fmt.bufPrint(&bufs.mach_buf, "type=q35,smm=on,accel={s}", .{accel_cli})
+        try std.mem.print(&bufs.mach_buf, "type=q35,smm=on,accel={s}", .{accel_cli})
     else
-        try std.fmt.bufPrint(&bufs.mach_buf, "type=q35,accel={s}", .{accel_cli});
+        try std.mem.print(&bufs.mach_buf, "type=q35,accel={s}", .{accel_cli});
     try args.append(alloc, mach_str);
     try args.append(alloc, "-cpu");
     const cpu_model: vm.CpuModel = if ((config.accel == .auto or config.accel == .tcg) and
@@ -623,7 +623,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     else
         config.cpu_model;
     if (config.hyperv_enlightenments) {
-        try args.append(alloc, try std.fmt.bufPrint(
+        try args.append(alloc, try std.mem.print(
             &bufs.cpu_buf,
             "{s},hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time,hv_vpindex,hv_runtime,hv_synic,hv_stimer,hv_reset,hv_frequencies,hv_tlbflush,hv_reenlightenment,hv_ipi",
             .{std.mem.span(cpu_model.toStr())},
@@ -641,11 +641,11 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     const effective_mem = if (config.memory_mb == 0) 64 else config.memory_mb;
 
     // -smp total,sockets=S,cores=C: QEMU derives topology; total = S*C.
-    const smp_str = try std.fmt.bufPrint(&bufs.smp_buf, "{d},sockets={d},cores={d}", .{ effective_sockets * effective_cores, effective_sockets, effective_cores });
+    const smp_str = try std.mem.print(&bufs.smp_buf, "{d},sockets={d},cores={d}", .{ effective_sockets * effective_cores, effective_sockets, effective_cores });
     try args.append(alloc, "-smp");
     try args.append(alloc, smp_str);
 
-    const mem_str = try std.fmt.bufPrint(&bufs.mem_buf, "{d}", .{effective_mem});
+    const mem_str = try std.mem.print(&bufs.mem_buf, "{d}", .{effective_mem});
     try args.append(alloc, "-m");
     try args.append(alloc, mem_str);
 
@@ -664,24 +664,24 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         // `if=virtio` form.
         const use_iothread = config.io_threads > 0;
         const base = if (use_iothread)
-            try std.fmt.bufPrint(&bufs.disk_buf, "file={s},format={s},if=none,id=hdd0,cache={s}", .{
+            try std.mem.print(&bufs.disk_buf, "file={s},format={s},if=none,id=hdd0,cache={s}", .{
                 config.getDiskPathSlice(),
                 std.mem.span(config.disk_format.toStr()),
                 std.mem.span(config.disk_cache.toStr()),
             })
         else
-            try std.fmt.bufPrint(&bufs.disk_buf, "file={s},format={s},if=virtio,cache={s}", .{
+            try std.mem.print(&bufs.disk_buf, "file={s},format={s},if=virtio,cache={s}", .{
                 config.getDiskPathSlice(),
                 std.mem.span(config.disk_format.toStr()),
                 std.mem.span(config.disk_cache.toStr()),
             });
         var dpos: usize = base.len;
         if (config.disk_bps_throttle > 0) {
-            const chunk = try std.fmt.bufPrint(bufs.disk_buf[dpos..], ",throttling.bps-total={d}", .{config.disk_bps_throttle});
+            const chunk = try std.mem.print(bufs.disk_buf[dpos..], ",throttling.bps-total={d}", .{config.disk_bps_throttle});
             dpos += chunk.len;
         }
         if (config.disk_iops_throttle > 0) {
-            const chunk = try std.fmt.bufPrint(bufs.disk_buf[dpos..], ",throttling.iops-total={d}", .{config.disk_iops_throttle});
+            const chunk = try std.mem.print(bufs.disk_buf[dpos..], ",throttling.iops-total={d}", .{config.disk_iops_throttle});
             dpos += chunk.len;
         }
         try args.append(alloc, "-drive");
@@ -697,7 +697,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         // Same argument-injection guard as the primary disk: the disk2 path is
         // attacker-influenced (e.g. the uploaded filename via /upload-disk).
         if (!isSafeQemuPropValue(config.getDisk2PathSlice())) return error.UnsafeDiskPath;
-        const disk2_str = try std.fmt.bufPrint(&bufs.disk2_buf, "file={s},format={s},if=virtio,cache={s}", .{
+        const disk2_str = try std.mem.print(&bufs.disk2_buf, "file={s},format={s},if=virtio,cache={s}", .{
             config.getDisk2PathSlice(),
             std.mem.span(config.disk2_format.toStr()),
             std.mem.span(config.disk_cache.toStr()),
@@ -710,7 +710,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     for (&bufs.extra_disk_bufs, config.extra_disks, 0..) |*ed_buf, ed, i| {
         if (config.hasExtraDisk(i)) {
             if (!isSafeQemuPropValue(config.getExtraDiskPathSlice(i))) return error.UnsafeDiskPath;
-            const ed_str = try std.fmt.bufPrint(ed_buf, "file={s},format={s},if=virtio,cache={s}", .{
+            const ed_str = try std.mem.print(ed_buf, "file={s},format={s},if=virtio,cache={s}", .{
                 config.getExtraDiskPathSlice(i),
                 std.mem.span(ed.format.toStr()),
                 std.mem.span(config.disk_cache.toStr()),
@@ -725,7 +725,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     // would inject extra drive options (argument injection, CWE-88); reject such
     // paths rather than emit them.
     if (config.hasFloppy() and isSafeQemuPropValue(config.getFloppyPathSlice())) {
-        const fd_str = try std.fmt.bufPrint(&bufs.floppy_buf, "file={s},if=floppy,format=raw", .{config.getFloppyPathSlice()});
+        const fd_str = try std.mem.print(&bufs.floppy_buf, "file={s},if=floppy,format=raw", .{config.getFloppyPathSlice()});
         try args.append(alloc, "-drive");
         try args.append(alloc, fd_str);
     }
@@ -738,7 +738,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         var seed_buf: [vm.MAX_NAME + 32]u8 = undefined;
         if (cloudInitSeedPath(config.getNameSlice(), &seed_buf)) |seed| {
             if (std.Io.Dir.cwd().access(appio.io(), seed, .{})) |_| {
-                const ci_str = try std.fmt.bufPrint(&bufs.cloudinit_buf, "file={s},if=virtio,format=raw,readonly=on", .{seed});
+                const ci_str = try std.mem.print(&bufs.cloudinit_buf, "file={s},if=virtio,format=raw,readonly=on", .{seed});
                 try args.append(alloc, "-drive");
                 try args.append(alloc, ci_str);
             } else |_| {}
@@ -753,7 +753,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     try args.append(alloc, "-device");
     try args.append(alloc, "ide-cd,drive=cdrom0,id=ide2-cd0");
     if (config.hasIso() and isSafeQemuPropValue(config.getIsoPathSlice())) {
-        const cdrom_str = try std.fmt.bufPrint(&bufs.cdrom_buf, "file={s},if=none,id=cdrom0,media=cdrom,readonly=on", .{config.getIsoPathSlice()});
+        const cdrom_str = try std.mem.print(&bufs.cdrom_buf, "file={s},if=none,id=cdrom0,media=cdrom,readonly=on", .{config.getIsoPathSlice()});
         try args.append(alloc, "-drive");
         try args.append(alloc, cdrom_str);
     } else {
@@ -767,7 +767,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         if (findVirtioWinIsoInto(&bufs.tools_iso_buf)) |iso| {
             try args.append(alloc, "-device");
             try args.append(alloc, "ide-cd,drive=tools0,id=ide2-cd1");
-            const tools_str = try std.fmt.bufPrint(&bufs.tools_buf, "file={s},if=none,id=tools0,media=cdrom,readonly=on", .{iso});
+            const tools_str = try std.mem.print(&bufs.tools_buf, "file={s},if=none,id=tools0,media=cdrom,readonly=on", .{iso});
             try args.append(alloc, "-drive");
             try args.append(alloc, tools_str);
         }
@@ -776,11 +776,11 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     // Hardware clock base: utc (most guests) or localtime (Windows). clock=host
     // keeps the guest RTC ticking from the host clock.
     try args.append(alloc, "-rtc");
-    const rtc_str = try std.fmt.bufPrint(&bufs.rtc_buf, "base={s},clock=host", .{std.mem.span(config.rtc.toStr())});
+    const rtc_str = try std.mem.print(&bufs.rtc_buf, "base={s},clock=host", .{std.mem.span(config.rtc.toStr())});
     try args.append(alloc, rtc_str);
 
     try args.append(alloc, "-boot");
-    const boot_str = try std.fmt.bufPrint(&bufs.boot_buf, "order={s},menu=on", .{std.mem.span(config.boot_order.toStr())});
+    const boot_str = try std.mem.print(&bufs.boot_buf, "order={s},menu=on", .{std.mem.span(config.boot_order.toStr())});
     try args.append(alloc, boot_str);
 
     const wants_virgl = config.enable_3d and config.gpu_device.needsVirgl();
@@ -808,11 +808,11 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
             // Bind SPICE to loopback only: the WS proxy dials 127.0.0.1, and an
             // all-interfaces ticketless SPICE port would be an unauthenticated
             // console exposed on the LAN (the sibling -vnc path binds localhost).
-            const spice_str = try std.fmt.bufPrint(&bufs.spice_buf, "addr=127.0.0.1,port={d},disable-ticketing=on", .{config.spice_port});
+            const spice_str = try std.mem.print(&bufs.spice_buf, "addr=127.0.0.1,port={d},disable-ticketing=on", .{config.spice_port});
             try args.append(alloc, "-spice");
             try args.append(alloc, spice_str);
         } else {
-            const vnc_str = try std.fmt.bufPrint(&bufs.vnc_buf, "localhost:{d}", .{vncDisplayNum(config.vnc_port)});
+            const vnc_str = try std.mem.print(&bufs.vnc_buf, "localhost:{d}", .{vncDisplayNum(config.vnc_port)});
             try args.append(alloc, "-vnc");
             try args.append(alloc, vnc_str);
         }
@@ -821,7 +821,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         // `-vnc`. Emitting `-display vnc` makes QEMU reject the command line
         // ("Display 'vnc' is not available"), so route it like the embedded
         // VNC path: headless display plus a `-vnc` listener.
-        const vnc_str = try std.fmt.bufPrint(&bufs.vnc_buf, "localhost:{d}", .{vncDisplayNum(config.vnc_port)});
+        const vnc_str = try std.mem.print(&bufs.vnc_buf, "localhost:{d}", .{vncDisplayNum(config.vnc_port)});
         try args.append(alloc, "-display");
         try args.append(alloc, "none");
         try args.append(alloc, "-vnc");
@@ -830,7 +830,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         try args.append(alloc, "-display");
         // 3D acceleration (virgl) needs a GL-capable native display.
         if (config.enable_3d and (config.display == .gtk or config.display == .sdl or config.display == .spice)) {
-            const disp_str = try std.fmt.bufPrint(&bufs.disp_buf, "{s},gl=on", .{std.mem.span(config.display.toStr())});
+            const disp_str = try std.mem.print(&bufs.disp_buf, "{s},gl=on", .{std.mem.span(config.display.toStr())});
             try args.append(alloc, disp_str);
         } else {
             try args.append(alloc, std.mem.span(config.display.toStr()));
@@ -881,7 +881,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     }
 
     if (config.enable_serial and config.hasName()) {
-        const serial_str = try std.fmt.bufPrint(&bufs.serial_buf, "unix:/tmp/hangar-serial-{s}.sock,server=on,wait=off", .{config.getNameSlice()});
+        const serial_str = try std.mem.print(&bufs.serial_buf, "unix:/tmp/hangar-serial-{s}.sock,server=on,wait=off", .{config.getNameSlice()});
         try args.append(alloc, "-serial");
         try args.append(alloc, serial_str);
     }
@@ -895,7 +895,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
 
     if (config.guest_agent and config.hasName()) {
         try args.append(alloc, "-chardev");
-        const ga_str = try std.fmt.bufPrint(&bufs.ga_buf, "socket,path=/tmp/hangar-ga-{s}.sock,server=on,wait=off,id=ga0", .{config.getNameSlice()});
+        const ga_str = try std.mem.print(&bufs.ga_buf, "socket,path=/tmp/hangar-ga-{s}.sock,server=on,wait=off,id=ga0", .{config.getNameSlice()});
         try args.append(alloc, ga_str);
         try args.append(alloc, "-device");
         try args.append(alloc, "virtserialport,chardev=ga0,name=org.qemu.guest_agent.0");
@@ -907,7 +907,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         try args.append(alloc, "-device");
         try args.append(alloc, "i6300esb,id=watchdog0");
         try args.append(alloc, "-action");
-        const wd_str = try std.fmt.bufPrint(&bufs.watchdog_buf, "watchdog={s}", .{std.mem.span(config.watchdog.toStr())});
+        const wd_str = try std.mem.print(&bufs.watchdog_buf, "watchdog={s}", .{std.mem.span(config.watchdog.toStr())});
         try args.append(alloc, wd_str);
     }
 
@@ -943,7 +943,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     }
 
     if (config.hasName()) {
-        const qmp_str = try std.fmt.bufPrint(&bufs.qmp_buf, "unix:/tmp/hangar-qmp-{s}.sock,server=on,wait=off", .{config.getNameSlice()});
+        const qmp_str = try std.mem.print(&bufs.qmp_buf, "unix:/tmp/hangar-qmp-{s}.sock,server=on,wait=off", .{config.getNameSlice()});
         try args.append(alloc, "-qmp");
         try args.append(alloc, qmp_str);
     }
@@ -953,7 +953,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     if (config.nics[0].mode != .none) {
         try args.append(alloc, "-device");
         if (config.hasMacAddress() and vm.isValidMac(config.getMacAddressSlice())) {
-            const mac_str = std.fmt.bufPrint(&bufs.net_mac_buf, "virtio-net-pci,netdev=net0,mac={s}", .{config.getMacAddressSlice()}) catch "virtio-net-pci,netdev=net0";
+            const mac_str = std.mem.print(&bufs.net_mac_buf, "virtio-net-pci,netdev=net0,mac={s}", .{config.getMacAddressSlice()}) catch "virtio-net-pci,netdev=net0";
             try args.append(alloc, mac_str);
         } else {
             try args.append(alloc, "virtio-net-pci,netdev=net0");
@@ -984,7 +984,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
                         _ = std.Io.net.Ip4Address.parse(guest_ip, 0) catch continue;
                     }
                     if (!isDecimalPort(host) or !isDecimalPort(guest)) continue;
-                    const chunk = std.fmt.bufPrint(fwd_str[offset..], ",hostfwd=tcp::{s}-{s}:{s}", .{ host, guest_ip, guest }) catch break;
+                    const chunk = std.mem.print(fwd_str[offset..], ",hostfwd=tcp::{s}-{s}:{s}", .{ host, guest_ip, guest }) catch break;
                     offset += chunk.len;
                 }
                 try args.append(alloc, fwd_str[0..offset]);
@@ -996,7 +996,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
             try args.append(alloc, "bridge,id=net0,br=br0");
         },
         .gvproxy => {
-            const nd = try std.fmt.bufPrint(&bufs.netdev_user_buf, "stream,id=net0,addr.type=unix,addr.path={s}", .{gvproxy_qemu_socket});
+            const nd = try std.mem.print(&bufs.netdev_user_buf, "stream,id=net0,addr.type=unix,addr.path={s}", .{gvproxy_qemu_socket});
             try args.append(alloc, nd);
         },
         .none => {},
@@ -1005,7 +1005,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     // Additional network adapters (VMware-style multi-NIC).
     for (config.nics[1..], 1..) |nic, i| {
         var id_buf: [8]u8 = undefined;
-        const net_id = std.fmt.bufPrintZ(&id_buf, "net{d}", .{i}) catch continue;
+        const net_id = std.mem.printSentinel(&id_buf, "net{d}", .{i}, 0) catch continue;
         try appendExtraNic(args, alloc, &bufs.nic_dev_buf[i], net_id, nic.mode, nic.mac_buf[0..nic.mac_len]);
     }
 
@@ -1083,7 +1083,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
         // could break out of the `cat` command.
         const sp = config.getSavedStatePathSlice();
         if (!isSafeShellPath(sp)) return error.UnsafeSavedStatePath;
-        const cmd = try std.fmt.bufPrint(&bufs.incoming_buf, "exec:cat {s}", .{sp});
+        const cmd = try std.mem.print(&bufs.incoming_buf, "exec:cat {s}", .{sp});
         try args.append(alloc, "-incoming");
         try args.append(alloc, cmd);
     }
@@ -1120,11 +1120,11 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     // the sink, where it also covers names loaded from vms.json / the daemon.
     if (config.hasUsbDevice()) {
         const spec = config.getUsbDeviceSlice();
-        if (std.mem.indexOfScalar(u8, spec, ':')) |sep| {
+        if (std.mem.findScalar(u8, spec, ':')) |sep| {
             const vendor = spec[0..sep];
             const product = spec[sep + 1 ..];
             if (isHexId(vendor) and isHexId(product)) {
-                const usb_str = try std.fmt.bufPrint(&bufs.usb_buf, "usb-host,vendorid=0x{s},productid=0x{s}", .{ vendor, product });
+                const usb_str = try std.mem.print(&bufs.usb_buf, "usb-host,vendorid=0x{s},productid=0x{s}", .{ vendor, product });
                 try args.append(alloc, "-device");
                 try args.append(alloc, usb_str);
             }
@@ -1143,7 +1143,7 @@ fn buildArgs(config: *const vm.VmConfig, args: *std.ArrayList([]const u8), alloc
     if (config.hasSharedFolder()) {
         const folder = config.getSharedFolderSlice();
         if (isSafeQemuPropValue(folder)) {
-            const shared_str = try std.fmt.bufPrint(&bufs.shared_buf, "local,id=shared0,path={s},security_model=mapped-xattr", .{folder});
+            const shared_str = try std.mem.print(&bufs.shared_buf, "local,id=shared0,path={s},security_model=mapped-xattr", .{folder});
             try args.append(alloc, "-fsdev");
             try args.append(alloc, shared_str);
             try args.append(alloc, "-device");
@@ -1162,7 +1162,7 @@ pub fn startVm(config: *vm.VmConfig, allocator: std.mem.Allocator) !void {
     if (config.hasCloudInit()) {
         generateCloudInitSeed(config, allocator) catch |e| {
             var nb: [160]u8 = undefined;
-            wlog.logWarn(std.fmt.bufPrint(&nb, "cloud-init seed failed for vm=\"{s}\" ({s}); booting without it", .{ config.getNameSlice(), @errorName(e) }) catch "cloud-init seed failed");
+            wlog.logWarn(std.mem.print(&nb, "cloud-init seed failed for vm=\"{s}\" ({s}); booting without it", .{ config.getNameSlice(), @errorName(e) }) catch "cloud-init seed failed");
         };
     }
     // Seed per-VM UEFI NVRAM so buildArgs can wire split pflash (Secure Boot, or
@@ -1171,7 +1171,7 @@ pub fn startVm(config: *vm.VmConfig, allocator: std.mem.Allocator) !void {
     if (config.firmware == .uefi or config.secure_boot) {
         generateUefiVars(config, allocator) catch |e| {
             var nb2: [160]u8 = undefined;
-            wlog.logWarn(std.fmt.bufPrint(&nb2, "uefi vars failed for vm=\"{s}\" ({s}); booting without split pflash", .{ config.getNameSlice(), @errorName(e) }) catch "uefi vars failed");
+            wlog.logWarn(std.mem.print(&nb2, "uefi vars failed for vm=\"{s}\" ({s}); booting without split pflash", .{ config.getNameSlice(), @errorName(e) }) catch "uefi vars failed");
         };
     }
 
@@ -1184,7 +1184,7 @@ pub fn startVm(config: *vm.VmConfig, allocator: std.mem.Allocator) !void {
     // Build stderr log path from the VM name.
     var err_path_buf: [128]u8 = undefined;
     const err_path: ?[:0]const u8 = if (config.hasName()) blk: {
-        const path = std.fmt.bufPrintZ(&err_path_buf, "/var/tmp/hangar-vm-{s}.log", .{config.getNameSlice()}) catch break :blk null;
+        const path = std.mem.printSentinel(&err_path_buf, "/var/tmp/hangar-vm-{s}.log", .{config.getNameSlice()}, 0) catch break :blk null;
         break :blk path;
     } else null;
 
@@ -1211,7 +1211,7 @@ fn appendShellQuoted(arg: []const u8, out: *std.ArrayList(u8), alloc: std.mem.Al
     // Wrap in single quotes, escaping any internal single quotes as '\''.
     try out.appendSlice(alloc, "'");
     var start: usize = 0;
-    while (std.mem.indexOfScalarPos(u8, arg, start, '\'')) |pos| {
+    while (std.mem.findScalarPos(u8, arg, start, '\'')) |pos| {
         try out.appendSlice(alloc, arg[start..pos]);
         try out.appendSlice(alloc, "'\\''");
         start = pos + 1;
@@ -1276,7 +1276,7 @@ pub fn isVmAlive(config: *vm.VmConfig) bool {
     if (reaped == -1) {
         // ECHILD: child no longer exists (already reaped or never was ours).
         const e = std.c._errno().*;
-        if (e == @intFromEnum(std.c.E.CHILD)) {
+        if (e == @backingInt(std.c.E.CHILD)) {
             config.pid = null;
             config.status = .stopped;
             return false;
@@ -1302,7 +1302,7 @@ pub fn reapVm(config: *vm.VmConfig) void {
 /// Deterministic per-VM cloud-init seed ISO path. The VM name has no comma
 /// (name validation rejects it), so this is safe in a `-drive file=` property.
 pub fn cloudInitSeedPath(name: []const u8, buf: []u8) ?[:0]const u8 {
-    return std.fmt.bufPrintZ(buf, "/tmp/hangar-ci-{s}.iso", .{name}) catch null;
+    return std.mem.printSentinel(buf, "/tmp/hangar-ci-{s}.iso", .{name}, 0) catch null;
 }
 
 /// Build a NoCloud cloud-init seed ISO (volume label CIDATA) from the VM's
@@ -1313,13 +1313,13 @@ pub fn generateCloudInitSeed(config: *const vm.VmConfig, allocator: std.mem.Allo
     if (!config.hasCloudInit() or !config.hasName()) return error.NoCloudInit;
     const name = config.getNameSlice();
     // Sized for the longest valid VM name (MAX_NAME); a 128-byte buffer made
-    // cloud-init silently inert for long-named VMs (bufPrintZ failed → seed
+    // cloud-init silently inert for long-named VMs (printSentinel failed → seed
     // never built, and the matching attach path in buildArgs failed too).
     var ud_buf: [vm.MAX_NAME + 32]u8 = undefined;
     var md_buf: [vm.MAX_NAME + 32]u8 = undefined;
     var seed_buf: [vm.MAX_NAME + 32]u8 = undefined;
-    const ud_path = std.fmt.bufPrintZ(&ud_buf, "/tmp/hangar-ci-ud-{s}", .{name}) catch return error.PathTooLong;
-    const md_path = std.fmt.bufPrintZ(&md_buf, "/tmp/hangar-ci-md-{s}", .{name}) catch return error.PathTooLong;
+    const ud_path = std.mem.printSentinel(&ud_buf, "/tmp/hangar-ci-ud-{s}", .{name}, 0) catch return error.PathTooLong;
+    const md_path = std.mem.printSentinel(&md_buf, "/tmp/hangar-ci-md-{s}", .{name}, 0) catch return error.PathTooLong;
     const seed = cloudInitSeedPath(name, &seed_buf) orelse return error.PathTooLong;
 
     // Remove any pre-existing entry (incl. a symlink a local attacker could plant
@@ -1336,7 +1336,7 @@ pub fn generateCloudInitSeed(config: *const vm.VmConfig, allocator: std.mem.Allo
     try writeFile0600(ud_path, config.getCloudInitSlice());
     defer _ = std.c.unlink(ud_path);
     var md_content: [2 * vm.MAX_NAME + 64]u8 = undefined;
-    const md = std.fmt.bufPrint(&md_content, "instance-id: {s}\nlocal-hostname: {s}\n", .{ name, name }) catch return error.PathTooLong;
+    const md = std.mem.print(&md_content, "instance-id: {s}\nlocal-hostname: {s}\n", .{ name, name }) catch return error.PathTooLong;
     try writeFile0600(md_path, md);
     defer _ = std.c.unlink(md_path);
 
@@ -1364,7 +1364,7 @@ fn writeFile0600(path: [*:0]const u8, data: []const u8) !void {
 /// Create a new disk image using `qemu-img`.
 pub fn createDiskImage(path: []const u8, size_gb: u32, format: vm.DiskFormat, allocator: std.mem.Allocator) !void {
     var size_buf: [32]u8 = undefined;
-    const size_str = try std.fmt.bufPrint(&size_buf, "{d}G", .{size_gb});
+    const size_str = try std.mem.print(&size_buf, "{d}G", .{size_gb});
 
     const args = [_][]const u8{
         "qemu-img",
@@ -1383,7 +1383,7 @@ pub fn createDiskImage(path: []const u8, size_gb: u32, format: vm.DiskFormat, al
 /// UI before reaching here.
 pub fn resizeDiskImage(path: []const u8, new_size_gb: u32, allocator: std.mem.Allocator) !void {
     var size_buf: [32]u8 = undefined;
-    const size_str = try std.fmt.bufPrint(&size_buf, "{d}G", .{new_size_gb});
+    const size_str = try std.mem.print(&size_buf, "{d}G", .{new_size_gb});
 
     const args = [_][]const u8{ "qemu-img", "resize", path, size_str };
     runWait(&args, allocator, null) catch return QemuError.DiskImageCreationFailed;
@@ -1396,7 +1396,7 @@ pub fn resizeDiskImage(path: []const u8, new_size_gb: u32, allocator: std.mem.Al
 /// on-disk allocated size shrinks. Leaves the original intact on any failure.
 pub fn compactDiskImage(path: []const u8, format: vm.DiskFormat, allocator: std.mem.Allocator) !void {
     var tmp_buf: [vm.MAX_PATH + 16]u8 = undefined;
-    const tmp = std.fmt.bufPrintZ(&tmp_buf, "{s}.compacting", .{path}) catch return QemuError.DiskImageCreationFailed;
+    const tmp = std.mem.printSentinel(&tmp_buf, "{s}.compacting", .{path}, 0) catch return QemuError.DiskImageCreationFailed;
     const fmt = std.mem.span(format.toStr());
     const args = [_][]const u8{ "qemu-img", "convert", "-f", fmt, "-O", fmt, path, tmp };
     runWait(&args, allocator, null) catch {
@@ -1474,7 +1474,7 @@ pub fn createLinkedClone(dest_path: []const u8, backing_path: []const u8, backin
     // full MAX_PATH backing path plus the format token. +64 matches the sibling
     // buildLinkedCloneArgs; +16 here truncated (and failed) long backing paths.
     var backing_arg: [vm.MAX_PATH + 64]u8 = undefined;
-    const backing_str = try std.fmt.bufPrint(&backing_arg, "backing_file={s},backing_fmt={s}", .{
+    const backing_str = try std.mem.print(&backing_arg, "backing_file={s},backing_fmt={s}", .{
         backing_path,
         std.mem.span(backing_format.toStr()),
     });
@@ -1605,7 +1605,7 @@ pub fn buildLinkedCloneArgs(
     allocator: std.mem.Allocator,
 ) !std.ArrayList([]const u8) {
     var backing_arg: [vm.MAX_PATH + 64]u8 = undefined;
-    const backing_str = try std.fmt.bufPrint(&backing_arg, "backing_file={s},backing_fmt={s}", .{
+    const backing_str = try std.mem.print(&backing_arg, "backing_file={s},backing_fmt={s}", .{
         backing_path,
         std.mem.span(backing_format.toStr()),
     });
@@ -1749,7 +1749,7 @@ test "createLinkedClone: arg builder produces backing_file and backing_fmt" {
         for (args.items) |s| {
             // The backing_str is the only heap-duped item; the rest are
             // slices into string literals or caller buffers.
-            if (std.mem.indexOf(u8, s, "backing_file=") != null) alloc.free(s);
+            if (std.mem.find(u8, s, "backing_file=") != null) alloc.free(s);
         }
         args.deinit(alloc);
     }
@@ -1758,8 +1758,8 @@ test "createLinkedClone: arg builder produces backing_file and backing_fmt" {
     var found_bb = false;
     for (args.items) |a| {
         if (std.mem.eql(u8, a, "-o")) found_f = true;
-        if (std.mem.indexOf(u8, a, "backing_file=") != null and
-            std.mem.indexOf(u8, a, "backing_fmt=qcow2") != null) found_bb = true;
+        if (std.mem.find(u8, a, "backing_file=") != null and
+            std.mem.find(u8, a, "backing_fmt=qcow2") != null) found_bb = true;
     }
     try std.testing.expect(found_f);
     try std.testing.expect(found_bb);
@@ -1865,7 +1865,7 @@ const expect = std.testing.expect;
 const talloc = std.testing.allocator;
 
 fn has(hay: []const u8, needle: []const u8) bool {
-    return std.mem.indexOf(u8, hay, needle) != null;
+    return std.mem.find(u8, hay, needle) != null;
 }
 
 test "qemu: buildScriptStr emits core flags (user net)" {
@@ -1914,7 +1914,7 @@ test "qemu: disk path with comma is rejected (arg injection guard)" {
 
 test "qemu: cloud-init input files are private and never overwrite existing entries" {
     var path_buf: [128]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buf, ".scratch/cloud-init-input-{d}", .{std.c.getpid()});
+    const path = try std.mem.printSentinel(&path_buf, ".scratch/cloud-init-input-{d}", .{std.c.getpid()}, 0);
     try std.Io.Dir.cwd().createDirPath(appio.io(), ".scratch");
     defer std.Io.Dir.cwd().deleteFile(appio.io(), path) catch {};
 
@@ -1932,7 +1932,7 @@ test "qemu: cloud-init input files are private and never overwrite existing entr
 test "qemu: generateCloudInitSeed builds a seed ISO from user-data" {
     var cfg = vm.VmConfig{};
     var name_buf: [64]u8 = undefined;
-    cfg.setName(try std.fmt.bufPrint(&name_buf, "citestseed-{d}", .{std.c.getpid()}));
+    cfg.setName(try std.mem.print(&name_buf, "citestseed-{d}", .{std.c.getpid()}));
     cfg.setCloudInit("#cloud-config\npackages:\n  - vim\n");
     // cloud-localds may be absent in some environments; skip cleanly if so.
     generateCloudInitSeed(&cfg, talloc) catch return;
@@ -1946,7 +1946,7 @@ test "qemu: generateCloudInitSeed builds a seed ISO from user-data" {
 test "qemu: cloud-init seed is attached only when the seed file exists" {
     var cfg = vm.VmConfig{};
     var name_buf: [64]u8 = undefined;
-    cfg.setName(try std.fmt.bufPrint(&name_buf, "ciattach-{d}", .{std.c.getpid()}));
+    cfg.setName(try std.mem.print(&name_buf, "ciattach-{d}", .{std.c.getpid()}));
     cfg.setCloudInit("#cloud-config\n");
     var sb: [128]u8 = undefined;
     const seed = cloudInitSeedPath(cfg.getNameSlice(), &sb).?;
@@ -2072,7 +2072,7 @@ test "qemu: many port forwards are not silently truncated" {
     var n: u32 = 100;
     // Pairs like "100:200,101:201,..." until we approach the 511-byte cap.
     while (true) {
-        const chunk = std.fmt.bufPrint(pf_buf[w..], "{d}:{d},", .{ n, n + 100 }) catch break;
+        const chunk = std.mem.print(pf_buf[w..], "{d}:{d},", .{ n, n + 100 }) catch break;
         if (w + chunk.len > 500) break;
         w += chunk.len;
         n += 1;
@@ -2083,7 +2083,7 @@ test "qemu: many port forwards are not silently truncated" {
     try expect(has(s, "hostfwd=tcp::100-:200")); // first rule
     const last = n - 1;
     var first_buf: [32]u8 = undefined;
-    const last_str = try std.fmt.bufPrint(&first_buf, "hostfwd=tcp::{d}-:{d}", .{ last, last + 100 });
+    const last_str = try std.mem.print(&first_buf, "hostfwd=tcp::{d}-:{d}", .{ last, last + 100 });
     try expect(has(s, last_str)); // last rule survived (no truncation)
 }
 
@@ -2215,7 +2215,7 @@ test "fuzz: forkExec/runWait/runCapture over safe argv" {
             1 => runWait(&.{ "/bin/echo", rarg }, alloc, null) catch {},
             else => {
                 // bogus path → execvp fails in the child; parent must handle it.
-                const bogus = std.fmt.bufPrint(&namebuf, "/nonexistent-{s}-{d}", .{ rarg, i }) catch "/nonexistent";
+                const bogus = std.mem.print(&namebuf, "/nonexistent-{s}-{d}", .{ rarg, i }) catch "/nonexistent";
                 runWait(&.{bogus}, alloc, null) catch {};
             },
         }
@@ -2230,7 +2230,7 @@ test "fuzz: createDiskImage/resize/snapshot over temp qcow2 with random params" 
     const alloc = std.heap.page_allocator;
     // Probe: skip cleanly if qemu-img is unavailable in this environment.
     var probe_buf: [64]u8 = undefined;
-    const probe = std.fmt.bufPrintZ(&probe_buf, "/tmp/hangar-qprobe-{d}.qcow2", .{std.c.getpid()}) catch return;
+    const probe = std.mem.printSentinel(&probe_buf, "/tmp/hangar-qprobe-{d}.qcow2", .{std.c.getpid()}, 0) catch return;
     createDiskImage(probe, 1, .qcow2, alloc) catch {
         return; // no qemu-img → nothing to fuzz here
     };
@@ -2244,7 +2244,7 @@ test "fuzz: createDiskImage/resize/snapshot over temp qcow2 with random params" 
 
     var i: usize = 0;
     while (i < 40) : (i += 1) {
-        const path = std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-qfuzz-{d}-{d}.qcow2", .{ std.c.getpid(), i }) catch continue;
+        const path = std.mem.printSentinel(&path_buf, "/tmp/hangar-qfuzz-{d}-{d}.qcow2", .{ std.c.getpid(), i }, 0) catch continue;
         const size: u32 = rnd.uintLessThan(u32, 64) + 1; // 1..64 GB (qcow2 sparse)
         const fmt = vm.DiskFormat.fromIndex(rnd.int(usize));
         createDiskImage(path, size, fmt, alloc) catch {
@@ -2266,13 +2266,13 @@ test "fuzz: createDiskImage/resize/snapshot over temp qcow2 with random params" 
 
         // Linked clone with the just-created image as backing file.
         var clone_buf: [96]u8 = undefined;
-        const clone = std.fmt.bufPrintZ(&clone_buf, "/tmp/hangar-qclone-{d}-{d}.qcow2", .{ std.c.getpid(), i }) catch continue;
+        const clone = std.mem.printSentinel(&clone_buf, "/tmp/hangar-qclone-{d}-{d}.qcow2", .{ std.c.getpid(), i }, 0) catch continue;
         createLinkedClone(clone, path, fmt, alloc) catch {};
         _ = std.Io.Dir.cwd().deleteFile(appio.io(), clone) catch {};
 
         // convert to VMDK (stream-optimized): exercises convertDiskImage
         var vmdk_buf: [96]u8 = undefined;
-        const vmdk = std.fmt.bufPrintZ(&vmdk_buf, "/tmp/hangar-qconv-{d}-{d}.vmdk", .{ std.c.getpid(), i }) catch continue;
+        const vmdk = std.mem.printSentinel(&vmdk_buf, "/tmp/hangar-qconv-{d}-{d}.vmdk", .{ std.c.getpid(), i }, 0) catch continue;
         convertDiskImage(path, fmt, vmdk, .vmdk, alloc) catch {};
         _ = std.Io.Dir.cwd().deleteFile(appio.io(), vmdk) catch {};
     }
@@ -2554,7 +2554,7 @@ test "qemu: software fallback uses max for host CPU models" {
                     if (!std.mem.eql(u8, arg, "-cpu")) continue;
                     cpu_count += 1;
                     const cpu = args.items[i + 1];
-                    const end = std.mem.indexOfScalar(u8, cpu, ',') orelse cpu.len;
+                    const end = std.mem.findScalar(u8, cpu, ',') orelse cpu.len;
                     const expected = if ((accel == .auto or accel == .tcg) and
                         (model == .host or model == .host_passthrough))
                         "max"
@@ -2873,7 +2873,7 @@ test "qemu: Hyper-V enlightenments preserve the selected CPU model" {
                 if (!std.mem.eql(u8, arg, "-cpu")) continue;
                 cpu_count += 1;
                 const cpu = args.items[arg_index + 1];
-                const model_end = std.mem.indexOfScalar(u8, cpu, ',') orelse cpu.len;
+                const model_end = std.mem.findScalar(u8, cpu, ',') orelse cpu.len;
                 try std.testing.expectEqualStrings(std.mem.span(cfg.cpu_model.toStr()), cpu[0..model_end]);
                 if (enabled) {
                     try std.testing.expectEqualStrings(
@@ -2928,7 +2928,7 @@ test "qemu: compactDiskImage rewrites the image in place, preserving validity" {
     const alloc = std.heap.page_allocator;
     runWait(&.{ "qemu-img", "--version" }, alloc, null) catch return; // skip if absent
     var path_buf: [64]u8 = undefined;
-    const path = std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-compact-test-{d}.qcow2", .{std.c.getpid()}) catch return;
+    const path = std.mem.printSentinel(&path_buf, "/tmp/hangar-compact-test-{d}.qcow2", .{std.c.getpid()}, 0) catch return;
     defer std.Io.Dir.cwd().deleteFile(appio.io(), path) catch {};
     createDiskImage(path, 1, .qcow2, alloc) catch return;
     try compactDiskImage(path, .qcow2, alloc);
@@ -2937,7 +2937,7 @@ test "qemu: compactDiskImage rewrites the image in place, preserving validity" {
     const n = runCapture(&.{ "qemu-img", "info", "--output=json", path }, &out, alloc) catch 0;
     try std.testing.expect(n > 0);
     var compacting_buf: [80]u8 = undefined;
-    const compacting = std.fmt.bufPrint(&compacting_buf, "{s}.compacting", .{path}) catch return;
+    const compacting = std.mem.print(&compacting_buf, "{s}.compacting", .{path}) catch return;
     try std.testing.expect(std.Io.Dir.cwd().access(appio.io(), compacting, .{}) == error.FileNotFound);
 }
 
@@ -3010,14 +3010,14 @@ test "qemu: combined OVMF search list has no split CODE-only images" {
     // "could not load PC BIOS". The monolithic `-bios` list must contain only
     // combined CODE+VARS images; CODE-only paths belong in ovmf_plain_code_paths.
     for (ovmf_search_paths) |p| {
-        try expect(std.mem.indexOf(u8, p, "OVMF_CODE") == null);
-        try expect(std.mem.indexOf(u8, p, "_CODE.") == null);
+        try expect(std.mem.find(u8, p, "OVMF_CODE") == null);
+        try expect(std.mem.find(u8, p, "_CODE.") == null);
     }
     // And the split-fallback list must be exactly the inverse: every entry is a
     // CODE image (never a monolithic one, which would lack a VARS store).
     try expect(ovmf_plain_code_paths.len > 0);
     for (ovmf_plain_code_paths) |p| {
-        try expect(std.mem.indexOf(u8, p, "OVMF_CODE") != null);
+        try expect(std.mem.find(u8, p, "OVMF_CODE") != null);
     }
 }
 

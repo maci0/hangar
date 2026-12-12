@@ -237,9 +237,9 @@ fn assetEtag(body: []const u8, etag_storage: *?[]const u8) ?[]const u8 {
 /// Strong comparison (RFC 9110 §8.8.3): byte equality, no weak-star handling.
 fn etagMatches(req: []const u8, tag: []const u8) bool {
     const needle = "If-None-Match: ";
-    const idx = std.mem.indexOf(u8, req, needle) orelse return false;
+    const idx = std.mem.find(u8, req, needle) orelse return false;
     const rest = req[idx + needle.len ..];
-    const end = std.mem.indexOf(u8, rest, "\r\n") orelse rest.len;
+    const end = std.mem.find(u8, rest, "\r\n") orelse rest.len;
     return std.mem.eql(u8, std.mem.trim(u8, rest[0..end], " "), tag);
 }
 
@@ -248,10 +248,10 @@ fn write304Response(conn: c.fd_t, tag: []const u8) void {
     var hbuf: [512]u8 = undefined;
     var id_buf: [48]u8 = undefined;
     const id_header = if (wlog.requestId() != 0)
-        std.fmt.bufPrint(&id_buf, "X-Request-ID: {d}\r\n", .{wlog.requestId()}) catch unreachable
+        std.mem.print(&id_buf, "X-Request-ID: {d}\r\n", .{wlog.requestId()}) catch unreachable
     else
         "";
-    const head = std.fmt.bufPrint(
+    const head = std.mem.print(
         &hbuf,
         "HTTP/1.1 304 Not Modified\r\n{s}ETag: {s}\r\nCache-Control: public, no-cache\r\nConnection: close\r\n\r\n",
         .{ id_header, tag },
@@ -342,7 +342,7 @@ fn writeHttp(conn: c.fd_t, status: u16, ct: []const u8, body: []const u8, etag: 
     append(&hbuf, &hlen, status_line);
     if (wlog.requestId() != 0) {
         var id_buf: [48]u8 = undefined;
-        append(&hbuf, &hlen, std.fmt.bufPrint(&id_buf, "X-Request-ID: {d}\r\n", .{wlog.requestId()}) catch unreachable);
+        append(&hbuf, &hlen, std.mem.print(&id_buf, "X-Request-ID: {d}\r\n", .{wlog.requestId()}) catch unreachable);
     }
     append(&hbuf, &hlen, "X-Content-Type-Options: nosniff\r\n");
     append(&hbuf, &hlen, "X-Frame-Options: DENY\r\n");
@@ -358,7 +358,7 @@ fn writeHttp(conn: c.fd_t, status: u16, ct: []const u8, body: []const u8, etag: 
     if (cache) |directive| {
         append(&hbuf, &hlen, "\r\nCache-Control: ");
         append(&hbuf, &hlen, directive);
-    } else if (std.mem.indexOf(u8, ct, "text/css") != null or std.mem.indexOf(u8, ct, "application/javascript") != null or std.mem.indexOf(u8, ct, "image/svg+xml") != null) {
+    } else if (std.mem.find(u8, ct, "text/css") != null or std.mem.find(u8, ct, "application/javascript") != null or std.mem.find(u8, ct, "image/svg+xml") != null) {
         append(&hbuf, &hlen, "\r\nCache-Control: public, no-cache");
     } else {
         // Dynamic responses (API JSON, errors) carry auth-gated VM state, disk
@@ -377,7 +377,7 @@ fn writeHttp(conn: c.fd_t, status: u16, ct: []const u8, body: []const u8, etag: 
     }
     append(&hbuf, &hlen, "\r\nContent-Length: ");
     var len_buf: [16]u8 = undefined;
-    append(&hbuf, &hlen, std.fmt.bufPrint(&len_buf, "{d}", .{body.len}) catch "0");
+    append(&hbuf, &hlen, std.mem.print(&len_buf, "{d}", .{body.len}) catch "0");
     append(&hbuf, &hlen, "\r\nConnection: close\r\n\r\n");
 
     const sent = writeAll(conn, hbuf[0..hlen].ptr, hlen) and writeAll(conn, body.ptr, body.len);
@@ -490,28 +490,28 @@ test "httpresp: writeHttpAssetResponse serves 200 with ETag, then 304 on If-None
     const tag = etag_storage.?;
     try std.testing.expect(tag.len > 2 and tag[0] == '"' and tag[tag.len - 1] == '"');
     try std.testing.expect(std.mem.startsWith(u8, resp1, "HTTP/1.1 200 OK\r\n"));
-    const hdr_tag = std.mem.indexOf(u8, resp1, "ETag: ") orelse return error.MissingEtag;
+    const hdr_tag = std.mem.find(u8, resp1, "ETag: ") orelse return error.MissingEtag;
     try std.testing.expect(std.mem.startsWith(u8, resp1[hdr_tag + 6 ..], tag));
     try std.testing.expect(std.mem.endsWith(u8, resp1, body));
-    try std.testing.expect(std.mem.indexOf(u8, resp1, "Cache-Control: public, no-cache\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp1, "Cache-Control: public, no-cache\r\n") != null);
 
     // Second request holding the same tag: header-only 304, no body bytes.
     var fds2: [2]c.fd_t = undefined;
     try std.testing.expectEqual(@as(c_int, 0), c.pipe(&fds2));
     var req_buf: [256]u8 = undefined;
-    const req2 = try std.fmt.bufPrint(&req_buf, "GET /ui.js HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: {s}\r\n\r\n", .{tag});
+    const req2 = try std.mem.print(&req_buf, "GET /ui.js HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: {s}\r\n\r\n", .{tag});
     wlog.beginRequest(req2);
     defer wlog.endRequest();
     var id_buf: [48]u8 = undefined;
-    const id_header = try std.fmt.bufPrint(&id_buf, "X-Request-ID: {d}\r\n", .{wlog.requestId()});
+    const id_header = try std.mem.print(&id_buf, "X-Request-ID: {d}\r\n", .{wlog.requestId()});
     writeHttpAssetResponse(fds2[1], HTTP_OK, "application/javascript; charset=utf-8", body, &etag_storage, req2);
     _ = c.close(fds2[1]);
     const resp2 = try drainPipe(fds2[0], &resp_buf);
     _ = c.close(fds2[0]);
     try std.testing.expect(std.mem.startsWith(u8, resp2, "HTTP/1.1 304 Not Modified\r\n"));
-    try std.testing.expect(std.mem.indexOf(u8, resp2, id_header) != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp2, body) == null);
-    try std.testing.expect(std.mem.indexOf(u8, resp2, "Cache-Control: public, no-cache\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp2, id_header) != null);
+    try std.testing.expect(std.mem.find(u8, resp2, body) == null);
+    try std.testing.expect(std.mem.find(u8, resp2, "Cache-Control: public, no-cache\r\n") != null);
 
     // Stale or malformed validators must fall through to the full response.
     var fds3: [2]c.fd_t = undefined;
@@ -541,22 +541,22 @@ test "httpresp: writeHttpShellResponse revalidates the app shell instead of no-s
     _ = c.close(fds1[0]);
     const tag = etag_storage.?;
     try std.testing.expect(std.mem.startsWith(u8, resp1, "HTTP/1.1 200 OK\r\n"));
-    const etag_hdr = std.mem.indexOf(u8, resp1, "ETag: ") orelse return error.MissingEtag;
+    const etag_hdr = std.mem.find(u8, resp1, "ETag: ") orelse return error.MissingEtag;
     try std.testing.expect(std.mem.startsWith(u8, resp1[etag_hdr + 6 ..], tag));
-    try std.testing.expect(std.mem.indexOf(u8, resp1, "Cache-Control: public, no-cache\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp1, "Cache-Control: no-store") == null);
+    try std.testing.expect(std.mem.find(u8, resp1, "Cache-Control: public, no-cache\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp1, "Cache-Control: no-store") == null);
     try std.testing.expect(std.mem.endsWith(u8, resp1, body));
 
     var fds2: [2]c.fd_t = undefined;
     try std.testing.expectEqual(@as(c_int, 0), c.pipe(&fds2));
     var req_buf: [256]u8 = undefined;
-    const req2 = try std.fmt.bufPrint(&req_buf, "GET / HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: {s}\r\n\r\n", .{tag});
+    const req2 = try std.mem.print(&req_buf, "GET / HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: {s}\r\n\r\n", .{tag});
     writeHttpShellResponse(fds2[1], body, &etag_storage, req2);
     _ = c.close(fds2[1]);
     const resp2 = try drainPipe(fds2[0], &resp_buf);
     _ = c.close(fds2[0]);
     try std.testing.expect(std.mem.startsWith(u8, resp2, "HTTP/1.1 304 Not Modified\r\n"));
-    try std.testing.expect(std.mem.indexOf(u8, resp2, body) == null);
+    try std.testing.expect(std.mem.find(u8, resp2, body) == null);
 }
 
 test "httpresp: failed conditional asset send logs correlated wire outcome" {
@@ -571,7 +571,7 @@ test "httpresp: failed conditional asset send logs correlated wire outcome" {
     wlog.beginRequest(req);
     defer wlog.endRequest();
     var id_buf: [48]u8 = undefined;
-    const correlation = try std.fmt.bufPrint(&id_buf, "request_id={d} ", .{wlog.requestId()});
+    const correlation = try std.mem.print(&id_buf, "request_id={d} ", .{wlog.requestId()});
     var etag: ?[]const u8 = "\"cached\"";
     writeHttpAssetResponse(-1, HTTP_OK, "application/javascript", "body", &etag, req);
     _ = c.close(fds[1]);
@@ -579,9 +579,9 @@ test "httpresp: failed conditional asset send logs correlated wire outcome" {
 
     var buf: [1024]u8 = undefined;
     const line = try drainPipe(fds[0], &buf);
-    try std.testing.expect(std.mem.indexOf(u8, line, "hangar warn: ") != null);
-    try std.testing.expect(std.mem.indexOf(u8, line, correlation) != null);
-    try std.testing.expect(std.mem.indexOf(u8, line, "http_response status=304 duration_ms=") != null);
-    try std.testing.expect(std.mem.indexOf(u8, line, "sent=false request=[GET /ui.js HTTP/1.1]") != null);
+    try std.testing.expect(std.mem.find(u8, line, "hangar warn: ") != null);
+    try std.testing.expect(std.mem.find(u8, line, correlation) != null);
+    try std.testing.expect(std.mem.find(u8, line, "http_response status=304 duration_ms=") != null);
+    try std.testing.expect(std.mem.find(u8, line, "sent=false request=[GET /ui.js HTTP/1.1]") != null);
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, line, "\n"));
 }

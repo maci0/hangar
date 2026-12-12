@@ -1,8 +1,8 @@
 # AGENTS.md: src (Zig core)
 
-Zig 0.16 source for all three executables (`hangar-web`, `hangar-webui`, `vmrun`)
+Zig 0.17.1 source for all three executables (`hangar-web`, `hangar-webui`, `vmrun`)
 plus every shared module. Inherits all root rules (no `std.json`, `std.Io`
-migration, `use_llvm`/`use_lld`, enum pattern, concurrency); this doc owns the
+usage, `use_llvm`/`use_lld`, enum pattern, concurrency); this doc owns the
 module map and source-local contracts.
 
 ## Purpose
@@ -38,6 +38,9 @@ globals in `appstate.zig`.
 - **Leaf helpers:** `sync` `usock` `appio` `fbmath`
   `snapparse` `ovf` `autoprotect` `path_helpers` `hostinfo`
   (host CPU/RAM capacity for the dashboard).
+- **LibVNCClient bindings:** `vnc_client.h` is the translation input for the
+  `vnc_bindings` module. The daemon and VNC-related unit tests share that
+  generated module and its system-library link.
 - **Storage paths:** `path_helpers` owns `configDir`, `vmsPath`, and `networksPath`,
   resolving `HANGAR_CONFIG_HOME` with a `HOME` fallback. Persistence modules use
   these helpers without importing application state.
@@ -75,7 +78,7 @@ globals in `appstate.zig`.
   `fromVmJson` in `persist.zig`, add a round-trip parser test, and emit it in **both**
   `vmrender.zig` renders. Large string fields also need the `parseVmObject` `str_buf`,
   the create/save `val_buf`, and the detail render buffer sized to hold them.
-- **`vmrender` 32-arg cap:** `std.fmt.bufPrint` allows ≤32 args per call. The renders
+- **`vmrender` 32-arg cap:** `std.mem.print` allows ≤32 args per call. The renders
   split into `part1`/`part2a…`; new fields go in a block with spare slots (e.g. a
   closing block), not a full one.
 - **Uniform `POST /api/vms/<id>/<action>` →** extend the comptime `post_routes` table

@@ -60,7 +60,7 @@ pub const Accelerator = struct {
 /// Returns the platform's preferred hardware accelerator. Availability is not
 /// checked here; `resolveAccel` applies the check and falls back to TCG.
 pub fn bestAccelerator() Accelerator {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .linux => .{ .flag = "kvm", .name = "KVM", .hardware = true },
         .macos => .{ .flag = "hvf", .name = "HVF", .hardware = true },
         .windows => .{ .flag = "whpx", .name = "WHPX", .hardware = true },
@@ -190,7 +190,7 @@ fn alwaysNo_hv(_: Accelerator) bool {
 }
 
 test "Backend enum has qemu as default" {
-    try std.testing.expectEqual(Backend.qemu, @as(Backend, @enumFromInt(0)));
+    try std.testing.expectEqual(Backend.qemu, @as(Backend, @fromBackingInt(@intCast(0))));
 }
 
 test "hv fuzz: resolveAccel with random VmAccel values never panics" {

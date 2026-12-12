@@ -37,11 +37,11 @@ pub const FrameHeader = struct {
 fn headerValueContains(req: []const u8, name: []const u8, token: []const u8) bool {
     var rest = req;
     while (true) {
-        const nl = std.mem.indexOfScalar(u8, rest, '\n') orelse return false;
+        const nl = std.mem.findScalar(u8, rest, '\n') orelse return false;
         const line = std.mem.trim(u8, rest[0..nl], " \r\t");
         rest = rest[nl + 1 ..];
         if (line.len == 0) return false; // end of headers
-        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        const colon = std.mem.findScalar(u8, line, ':') orelse continue;
         const hname = line[0..colon];
         if (!std.ascii.eqlIgnoreCase(std.mem.trim(u8, hname, " \t"), std.mem.trim(u8, name[0 .. name.len - 1], " "))) continue;
         const value = line[colon + 1 ..];
@@ -59,9 +59,9 @@ fn headerValueContains(req: []const u8, name: []const u8, token: []const u8) boo
 pub fn parseUpgrade(req: []const u8) ?[29]u8 {
     // Find the Sec-WebSocket-Key header.
     const key_marker = "Sec-WebSocket-Key: ";
-    const key_start = std.mem.indexOf(u8, req, key_marker) orelse return null;
+    const key_start = std.mem.find(u8, req, key_marker) orelse return null;
     const key_val_start = key_start + key_marker.len;
-    const key_end = std.mem.indexOfScalar(u8, req[key_val_start..], '\r') orelse return null;
+    const key_end = std.mem.findScalar(u8, req[key_val_start..], '\r') orelse return null;
     const key = req[key_val_start .. key_val_start + key_end];
 
     // Verify the Upgrade and Connection headers. Match case-insensitively and
@@ -91,11 +91,11 @@ pub fn parseUpgrade(req: []const u8) ?[29]u8 {
 /// VNC (which requests none) worked.
 pub fn requestedProtocol(req: []const u8) ?[]const u8 {
     const marker = "Sec-WebSocket-Protocol: ";
-    const start = std.mem.indexOf(u8, req, marker) orelse return null;
+    const start = std.mem.find(u8, req, marker) orelse return null;
     const val_start = start + marker.len;
-    const rel_end = std.mem.indexOfScalar(u8, req[val_start..], '\r') orelse return null;
+    const rel_end = std.mem.findScalar(u8, req[val_start..], '\r') orelse return null;
     var first = req[val_start .. val_start + rel_end];
-    if (std.mem.indexOfScalar(u8, first, ',')) |comma| first = first[0..comma];
+    if (std.mem.findScalar(u8, first, ',')) |comma| first = first[0..comma];
     first = std.mem.trim(u8, first, " \t");
     if (first.len == 0 or first.len > 64) return null;
     // The value is echoed verbatim into the 101 response header, so it must be
@@ -127,9 +127,9 @@ fn isTokenChar(ch: u8) bool {
 /// WebSocket stays in CONNECTING forever (this silently broke all consoles).
 pub fn formatUpgradeResponse(buf: []u8, accept_key: [29]u8, protocol: ?[]const u8) ![]const u8 {
     if (protocol) |p| {
-        return std.fmt.bufPrint(buf, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {s}\r\nSec-WebSocket-Protocol: {s}\r\n\r\n", .{ accept_key[0..28], p }) catch error.WriteFailed;
+        return std.mem.print(buf, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {s}\r\nSec-WebSocket-Protocol: {s}\r\n\r\n", .{ accept_key[0..28], p }) catch error.WriteFailed;
     }
-    return std.fmt.bufPrint(buf, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {s}\r\n\r\n", .{accept_key[0..28]}) catch error.WriteFailed;
+    return std.mem.print(buf, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {s}\r\n\r\n", .{accept_key[0..28]}) catch error.WriteFailed;
 }
 
 /// Write the HTTP 101 Switching Protocols response for a WebSocket upgrade.
@@ -149,7 +149,7 @@ fn readRetry(fd: c.fd_t, dst: [*]u8, len: usize) isize {
         const n = c.read(fd, dst, len);
         if (n >= 0) return n;
         const e = c._errno().*;
-        if (e == @intFromEnum(c.E.INTR) or e == @intFromEnum(c.E.AGAIN)) continue;
+        if (e == @backingInt(c.E.INTR) or e == @backingInt(c.E.AGAIN)) continue;
         return -1;
     }
 }
@@ -181,7 +181,7 @@ pub fn readFrameHeader(fd: c.fd_t) ?FrameHeader {
     const b1 = buf[1];
 
     const fin = (b0 & 0x80) != 0;
-    const opcode: Opcode = @enumFromInt(b0 & 0x0f);
+    const opcode: Opcode = @fromBackingInt(@intCast(b0 & 0x0f));
     const mask = (b1 & 0x80) != 0;
     var payload_len: u64 = b1 & 0x7f;
 
@@ -219,7 +219,7 @@ pub fn readFramePayload(fd: c.fd_t, buf: []u8, header: FrameHeader) ?usize {
     if (len == 0) return 0;
 
     // Read mask key FIRST (RFC 6455 §5.3: masking-key precedes Payload Data).
-    var mask_key: [4]u8 = [_]u8{0} ** 4;
+    var mask_key: [4]u8 = @splat(0);
     if (header.mask) {
         if (!readFull(fd, &mask_key)) return null;
     }
@@ -233,12 +233,8 @@ pub fn readFramePayload(fd: c.fd_t, buf: []u8, header: FrameHeader) ?usize {
         if (n <= 0) return null;
         const chunk_end = total_read + @as(usize, @intCast(n));
         if (header.mask) {
-            // Word XOR applies the key in the host's byte order, so swap it on a
-            // big-endian target to keep byte i keyed by mask_key[i & 3].
-            const key: u32 = if (@import("builtin").target.cpu.arch.endian() == .little)
-                @bitCast(mask_key)
-            else
-                @byteSwap(@as(u32, @bitCast(mask_key)));
+            // Preserve the mask byte order when XORing a native word.
+            const key = std.mem.readInt(u32, &mask_key, std.lang.Endian.native);
             // The key phase is the absolute frame offset, so a short read that
             // splits a 4-byte group must not restart it: scalar-fill up to the
             // next aligned offset first, and scalar-drain the tail.
@@ -278,7 +274,7 @@ pub fn writeFrame2(fd: c.fd_t, opcode: Opcode, p1: []const u8, p2: []const u8) !
     const plen = p1.len + p2.len;
     var header: [10]u8 = undefined;
     var header_len: usize = 2;
-    header[0] = 0x80 | @as(u8, @intFromEnum(opcode));
+    header[0] = 0x80 | @as(u8, @backingInt(opcode));
     if (plen < 126) {
         header[1] = @intCast(plen);
     } else if (plen <= 65535) {
@@ -290,7 +286,7 @@ pub fn writeFrame2(fd: c.fd_t, opcode: Opcode, p1: []const u8, p2: []const u8) !
         std.mem.writeInt(u64, header[2..10], @intCast(plen), .big);
         header_len = 10;
     }
-    var iov = [3]std.posix.iovec_const{
+    var iov = [3]std.c.iovec_const{
         .{ .base = &header, .len = header_len },
         .{ .base = p1.ptr, .len = p1.len },
         .{ .base = p2.ptr, .len = p2.len },
@@ -321,7 +317,7 @@ pub fn writeFrame(fd: c.fd_t, opcode: Opcode, payload: []const u8) !void {
     var header: [10]u8 = undefined;
     var header_len: usize = 2;
 
-    header[0] = 0x80 | @as(u8, @intFromEnum(opcode)); // FIN + opcode
+    header[0] = 0x80 | @as(u8, @backingInt(opcode)); // FIN + opcode
 
     if (payload.len < 126) {
         header[1] = @intCast(payload.len); // no mask
@@ -343,7 +339,7 @@ pub fn writeFrame(fd: c.fd_t, opcode: Opcode, payload: []const u8) !void {
         if (c.write(fd, &header, header_len) != @as(isize, @intCast(header_len))) return error.WriteFailed;
         return;
     }
-    var iov = [2]std.posix.iovec_const{
+    var iov = [2]std.c.iovec_const{
         .{ .base = &header, .len = header_len },
         .{ .base = payload.ptr, .len = payload.len },
     };
@@ -394,11 +390,11 @@ test "formatUpgradeResponse: real CRLF line endings and terminator (RFC 6455)" {
     const resp = try formatUpgradeResponse(&buf, accept, null);
     // Every line must end in a REAL CR+LF, a literal backslash-r (from a Zig
     // multiline string) leaves browsers waiting for end-of-headers forever.
-    try std.testing.expect(std.mem.indexOf(u8, resp, "\\r") == null);
+    try std.testing.expect(std.mem.find(u8, resp, "\\r") == null);
     try std.testing.expect(std.mem.startsWith(u8, resp, "HTTP/1.1 101 Switching Protocols\r\n"));
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Upgrade: websocket\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Connection: Upgrade\r\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Upgrade: websocket\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Connection: Upgrade\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n") != null);
     try std.testing.expect(std.mem.endsWith(u8, resp, "\r\n\r\n"));
 }
 
@@ -438,7 +434,9 @@ test "writeFrame2: two-slice payload round-trips through a socketpair" {
     defer _ = c.close(fds[0]);
     defer _ = c.close(fds[1]);
     const marker = [_]u8{0x03};
-    const au = "ACCESS-UNIT-BYTES" ** 4; // 68 bytes
+    const au_chunk = "ACCESS-UNIT-BYTES";
+    const au_chunks: [4][au_chunk.len]u8 = @splat(au_chunk.*);
+    const au = std.mem.asBytes(&au_chunks);
     try writeFrame2(fds[0], .binary, &marker, au);
     var rb: [128]u8 = undefined;
     const hdr = readFrameHeader(fds[1]).?;
@@ -521,7 +519,7 @@ test "formatUpgradeResponse: echoes the requested subprotocol (RFC 6455)" {
     const accept = parseUpgrade(req).?;
     var buf: [384]u8 = undefined;
     const resp = try formatUpgradeResponse(&buf, accept, requestedProtocol(req));
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Sec-WebSocket-Protocol: binary\r\n") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Sec-WebSocket-Protocol: binary\r\n") != null);
     try std.testing.expect(std.mem.endsWith(u8, resp, "\r\n\r\n"));
 }
 
@@ -611,7 +609,7 @@ test "writeFrame: header sizes for different payload lengths" {
     {
         var header: [10]u8 = undefined;
         const len: usize = 125;
-        header[0] = 0x80 | @as(u8, @intFromEnum(Opcode.binary));
+        header[0] = 0x80 | @as(u8, @backingInt(Opcode.binary));
         header[1] = @as(u8, @intCast(len));
         try std.testing.expectEqual(@as(u8, 0x82), header[0]); // FIN+Binary
         try std.testing.expectEqual(@as(u8, 125), header[1]);
@@ -620,7 +618,7 @@ test "writeFrame: header sizes for different payload lengths" {
     {
         var header: [10]u8 = undefined;
         const len: usize = 126;
-        header[0] = 0x80 | @as(u8, @intFromEnum(Opcode.binary));
+        header[0] = 0x80 | @as(u8, @backingInt(Opcode.binary));
         header[1] = 126;
         std.mem.writeInt(u16, header[2..4], @intCast(len), .big);
         try std.testing.expectEqual(@as(u8, 126), header[1]);
@@ -630,7 +628,7 @@ test "writeFrame: header sizes for different payload lengths" {
     {
         var header: [10]u8 = undefined;
         const len: usize = 65536;
-        header[0] = 0x80 | @as(u8, @intFromEnum(Opcode.binary));
+        header[0] = 0x80 | @as(u8, @backingInt(Opcode.binary));
         header[1] = 127;
         std.mem.writeInt(u64, header[2..10], @intCast(len), .big);
         try std.testing.expectEqual(@as(u8, 127), header[1]);
@@ -650,17 +648,17 @@ test "writeClose: frame encoding" {
 }
 
 test "writePong: frame encoding" {
-    try std.testing.expectEqual(@as(u8, 0x89), 0x80 | @as(u8, @intFromEnum(Opcode.ping))); // FIN+Ping
-    try std.testing.expectEqual(@as(u8, 0x8a), 0x80 | @as(u8, @intFromEnum(Opcode.pong))); // FIN+Pong
+    try std.testing.expectEqual(@as(u8, 0x89), 0x80 | @as(u8, @backingInt(Opcode.ping))); // FIN+Ping
+    try std.testing.expectEqual(@as(u8, 0x8a), 0x80 | @as(u8, @backingInt(Opcode.pong))); // FIN+Pong
 }
 
 test "Opcode enum values" {
-    try std.testing.expectEqual(@as(u4, 0), @intFromEnum(Opcode.continuation));
-    try std.testing.expectEqual(@as(u4, 1), @intFromEnum(Opcode.text));
-    try std.testing.expectEqual(@as(u4, 2), @intFromEnum(Opcode.binary));
-    try std.testing.expectEqual(@as(u4, 8), @intFromEnum(Opcode.close));
-    try std.testing.expectEqual(@as(u4, 9), @intFromEnum(Opcode.ping));
-    try std.testing.expectEqual(@as(u4, 10), @intFromEnum(Opcode.pong));
+    try std.testing.expectEqual(@as(u4, 0), @backingInt(Opcode.continuation));
+    try std.testing.expectEqual(@as(u4, 1), @backingInt(Opcode.text));
+    try std.testing.expectEqual(@as(u4, 2), @backingInt(Opcode.binary));
+    try std.testing.expectEqual(@as(u4, 8), @backingInt(Opcode.close));
+    try std.testing.expectEqual(@as(u4, 9), @backingInt(Opcode.ping));
+    try std.testing.expectEqual(@as(u4, 10), @backingInt(Opcode.pong));
 }
 
 test "parseUpgrade: known answer for spec example" {
@@ -693,7 +691,7 @@ test "fuzz: writeFrame header encoding never panics for any payload length" {
         };
         // Verify header encoding math is correct for all three size classes.
         var header: [10]u8 = undefined;
-        header[0] = 0x80 | @as(u8, @intFromEnum(opcode));
+        header[0] = 0x80 | @as(u8, @backingInt(opcode));
         if (payload_len < 126) {
             header[1] = @intCast(payload_len);
         } else if (payload_len <= 65535) {
@@ -739,7 +737,7 @@ test "fuzz: parseUpgrade accept key is injection-safe on valid-shaped requests" 
         var buf: [512]u8 = undefined;
         // The '\r' terminator for the key header is guaranteed by bufPrint; a
         // raw '\r' inside the random key just truncates it early, which is fine.
-        const req = std.fmt.bufPrint(
+        const req = std.mem.print(
             &buf,
             "GET / HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {s}\r\n\r\n",
             .{key[0..klen]},
@@ -778,10 +776,10 @@ test "writeUpgradeResponse: emits valid HTTP 101 response" {
     try std.testing.expect(n > 0);
     const resp = read_buf[0..@intCast(n)];
 
-    try std.testing.expect(std.mem.indexOf(u8, resp, "HTTP/1.1 101") != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Upgrade: websocket") != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Connection: Upgrade") != null);
-    try std.testing.expect(std.mem.indexOf(u8, resp, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "HTTP/1.1 101") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Upgrade: websocket") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Connection: Upgrade") != null);
+    try std.testing.expect(std.mem.find(u8, resp, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") != null);
 }
 
 test "readFrameHeader: small payload (2-byte header)" {
@@ -1130,7 +1128,7 @@ test "fuzz: readFrameHeader round-trip via socketpair" {
         // Build raw header bytes.
         var header: [10]u8 = undefined;
         var hdr_len: usize = 2;
-        header[0] = (if (fin) @as(u8, 0x80) else 0) | @as(u8, @intFromEnum(opcode));
+        header[0] = (if (fin) @as(u8, 0x80) else 0) | @as(u8, @backingInt(opcode));
         const mask_bit: u8 = if (masked) 0x80 else 0;
         if (payload_len < 126) {
             header[1] = mask_bit | @as(u8, @intCast(payload_len));

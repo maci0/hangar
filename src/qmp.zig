@@ -44,7 +44,7 @@ const QMP_IO_TIMEOUT_MS = 10_000;
 /// Returns `null` if the name is not path-safe or is too long to fit.
 pub fn socketPath(vm_name: []const u8, buf: *[256]u8) ?[]const u8 {
     if (!isPathSafeName(vm_name)) return null;
-    return std.fmt.bufPrint(buf, "/tmp/hangar-qmp-{s}.sock", .{vm_name}) catch null;
+    return std.mem.print(buf, "/tmp/hangar-qmp-{s}.sock", .{vm_name}) catch null;
 }
 
 /// Returns true when `name` contains no path separators or NUL, so it is safe
@@ -112,7 +112,7 @@ pub const QmpClient = struct {
             return error.HandshakeFailed;
         };
 
-        if (std.mem.indexOf(u8, resp, "\"return\"") == null) {
+        if (std.mem.find(u8, resp, "\"return\"") == null) {
             self.closeStream();
             return error.HandshakeFailed;
         }
@@ -130,7 +130,7 @@ pub const QmpClient = struct {
     /// Read one response and require a "return" key (skipping async events).
     pub fn expectReturn(self: *QmpClient) !void {
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"return\"") == null) return error.CommandFailed;
+        if (std.mem.find(u8, resp, "\"return\"") == null) return error.CommandFailed;
     }
 
     /// Send a raw command line and require a successful "return" response.
@@ -193,15 +193,15 @@ pub const QmpClient = struct {
         var attempts: usize = 0;
         while (attempts < 100) : (attempts += 1) {
             const line = try self.readLine();
-            if (std.mem.indexOf(u8, line, "\"return\"") != null or
-                std.mem.indexOf(u8, line, "\"error\"") != null)
+            if (std.mem.find(u8, line, "\"return\"") != null or
+                std.mem.find(u8, line, "\"error\"") != null)
             {
                 // QEMU replies to a failed command with
                 // {"error":{"class":"...","desc":"..."}}. Callers collapse this
                 // to a generic error.CommandFailed, discarding QEMU's reason,
                 // log the raw error reply here (the single response funnel) so an
                 // operator can tell *why* a power/snapshot/migrate op failed.
-                if (std.mem.indexOf(u8, line, "\"error\"") != null) logErrorReply(line);
+                if (std.mem.find(u8, line, "\"error\"") != null) logErrorReply(line);
                 return line;
             }
             // Otherwise it's an async event: skip and read again.
@@ -217,7 +217,7 @@ pub const QmpClient = struct {
         var safe_buf: [400]u8 = undefined;
         const safe = wlog.sanitizeLogText(&safe_buf, line[0..@min(line.len, safe_buf.len)]);
         var buf: [448]u8 = undefined;
-        wlog.logErr(std.fmt.bufPrint(&buf, "qmp: command failed: {s}", .{safe}) catch "qmp: command failed");
+        wlog.logErr(std.mem.print(&buf, "qmp: command failed: {s}", .{safe}) catch "qmp: command failed");
     }
 
     /// Write all bytes to the socket, looping on partial writes.
@@ -238,13 +238,13 @@ pub const QmpClient = struct {
         if (!self.connected) return error.ConnectionFailed;
 
         var cmd_buf: [256]u8 = undefined;
-        const cmd = std.fmt.bufPrint(&cmd_buf, "{{\"execute\": \"{s}\"}}\n", .{command}) catch
+        const cmd = std.mem.print(&cmd_buf, "{{\"execute\": \"{s}\"}}\n", .{command}) catch
             return error.BufferTooSmall;
 
         try self.writeAll(cmd);
 
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"error\"") != null) {
+        if (std.mem.find(u8, resp, "\"error\"") != null) {
             return error.CommandFailed;
         }
     }
@@ -295,7 +295,7 @@ pub const QmpClient = struct {
         if (!isShellSafePath(path)) return error.UnsafeStatePath;
         var esc_buf: [vm.MAX_PATH + 64]u8 = undefined;
         const escaped = escapeHmpArg(path, &esc_buf);
-        const hmp_cmd = std.fmt.bufPrint(&hmp_buf, "migrate \"exec:cat > {s}\"", .{escaped}) catch
+        const hmp_cmd = std.mem.print(&hmp_buf, "migrate \"exec:cat > {s}\"", .{escaped}) catch
             return error.BufferTooSmall;
 
         var out: [1024]u8 = undefined;
@@ -311,9 +311,9 @@ pub const QmpClient = struct {
         var attempts: u32 = 0;
         while (attempts < 60) : (attempts += 1) {
             const result = try self.execHmp("info migrate", &out);
-            if (std.mem.indexOf(u8, result, "completed") != null) return;
-            if (std.mem.indexOf(u8, result, "failed") != null) return error.MigrateFailed;
-            if (std.mem.indexOf(u8, result, "cancelled") != null) return error.MigrateCancelled;
+            if (std.mem.find(u8, result, "completed") != null) return;
+            if (std.mem.find(u8, result, "failed") != null) return error.MigrateFailed;
+            if (std.mem.find(u8, result, "cancelled") != null) return error.MigrateCancelled;
             appio.sleepMs(500);
         }
         return error.MigrateTimeout;
@@ -331,7 +331,7 @@ pub const QmpClient = struct {
         const esc_uri = jsonEscapeString(dest_uri, &esc_buf) orelse return error.BufferTooSmall;
 
         var cmd_buf: [256]u8 = undefined;
-        const cmd = std.fmt.bufPrint(
+        const cmd = std.mem.print(
             &cmd_buf,
             "{{\"execute\":\"migrate\",\"arguments\":{{\"uri\":\"{s}\"}}}}\n",
             .{esc_uri},
@@ -339,7 +339,7 @@ pub const QmpClient = struct {
 
         try self.writeAll(cmd);
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"error\"") != null) {
+        if (std.mem.find(u8, resp, "\"error\"") != null) {
             return error.CommandFailed;
         }
     }
@@ -351,7 +351,7 @@ pub const QmpClient = struct {
         if (!self.connected) return error.ConnectionFailed;
         try self.writeAll("{\"execute\":\"query-migrate\"}\n");
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"error\"") != null) {
+        if (std.mem.find(u8, resp, "\"error\"") != null) {
             return error.CommandFailed;
         }
         return extractJsonString(resp, "status", out);
@@ -362,7 +362,7 @@ pub const QmpClient = struct {
         if (!self.connected) return error.ConnectionFailed;
         try self.writeAll("{\"execute\":\"migrate_cancel\"}\n");
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"error\"") != null) {
+        if (std.mem.find(u8, resp, "\"error\"") != null) {
             return error.CommandFailed;
         }
     }
@@ -389,7 +389,7 @@ pub const QmpClient = struct {
 
         // Build: {"execute":"human-monitor-command","arguments":{"command-line":"<cmd>"}}
         var cmd_buf: [1280]u8 = undefined;
-        const cmd = std.fmt.bufPrint(
+        const cmd = std.mem.print(
             &cmd_buf,
             "{{\"execute\": \"human-monitor-command\", \"arguments\": {{\"command-line\": \"{s}\"}}}}\n",
             .{esc_cmd},
@@ -398,7 +398,7 @@ pub const QmpClient = struct {
         try self.writeAll(cmd);
 
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"error\"") != null) {
+        if (std.mem.find(u8, resp, "\"error\"") != null) {
             return error.CommandFailed;
         }
 
@@ -411,7 +411,7 @@ pub const QmpClient = struct {
     fn execSnapshotHmp(self: *QmpClient, verb: []const u8, name: []const u8) !void {
         if (!isValidSnapshotTag(name)) return error.InvalidTag;
         var hmp_buf: [300]u8 = undefined;
-        const hmp_cmd = std.fmt.bufPrint(&hmp_buf, "{s} {s}", .{ verb, name }) catch
+        const hmp_cmd = std.mem.print(&hmp_buf, "{s} {s}", .{ verb, name }) catch
             return error.BufferTooSmall;
 
         var out: [2048]u8 = undefined;
@@ -458,7 +458,7 @@ pub const QmpClient = struct {
         // worst case (every byte a quote → doubled) so paths never truncate silently.
         var esc_buf: [vm.MAX_PATH * 2 + 1]u8 = undefined;
         const escaped = escapeHmpArg(path, &esc_buf);
-        const hmp_cmd = std.fmt.bufPrint(&hmp_buf, "change ide2-cd0 \"{s}\"", .{escaped}) catch
+        const hmp_cmd = std.mem.print(&hmp_buf, "change ide2-cd0 \"{s}\"", .{escaped}) catch
             return error.BufferTooSmall;
 
         var out: [1024]u8 = undefined;
@@ -482,14 +482,14 @@ pub const QmpClient = struct {
         var esc_buf: [vm.MAX_PATH * 2 + 1]u8 = undefined;
         const esc = jsonEscapeString(path, &esc_buf) orelse return error.BufferTooSmall;
         var cmd_buf: [vm.MAX_PATH * 2 + 128]u8 = undefined;
-        const cmd = std.fmt.bufPrint(
+        const cmd = std.mem.print(
             &cmd_buf,
             "{{\"execute\": \"screendump\", \"arguments\": {{\"filename\": \"{s}\", \"format\": \"png\"}}}}\n",
             .{esc},
         ) catch return error.BufferTooSmall;
         try self.writeAll(cmd);
         const resp = try self.readResponse();
-        if (std.mem.indexOf(u8, resp, "\"error\"") != null) return error.CommandFailed;
+        if (std.mem.find(u8, resp, "\"error\"") != null) return error.CommandFailed;
     }
 };
 
@@ -497,8 +497,8 @@ pub const QmpClient = struct {
 /// HMP prints "" on success; failures contain "Error" (and sometimes "Could not").
 fn hmpReportedError(result: []const u8) bool {
     return result.len > 0 and
-        (std.mem.indexOf(u8, result, "Could not") != null or
-            std.mem.indexOf(u8, result, "Error") != null);
+        (std.mem.find(u8, result, "Could not") != null or
+            std.mem.find(u8, result, "Error") != null);
 }
 
 // ── JSON string extraction helper ───────────────────────────────────
@@ -592,7 +592,7 @@ fn parseUnicodeEscape(json: []const u8, i: *usize) !u21 {
 pub fn extractJsonString(json: []const u8, key: []const u8, out: []u8) ![]const u8 {
     // Build the search needle: "key"
     var needle_buf: [130]u8 = undefined;
-    const needle = std.fmt.bufPrint(&needle_buf, "\"{s}\"", .{key}) catch
+    const needle = std.mem.print(&needle_buf, "\"{s}\"", .{key}) catch
         return error.BufferTooSmall;
 
     // Find `"key"` used as an object key, an occurrence followed (after
@@ -602,7 +602,7 @@ pub fn extractJsonString(json: []const u8, key: []const u8, out: []u8) ![]const 
     // value matches and continue scanning for the real key.
     var i: usize = blk: {
         var base: usize = 0;
-        while (std.mem.indexOfPos(u8, json, base, needle)) |kp| {
+        while (std.mem.findPos(u8, json, base, needle)) |kp| {
             var j = kp + needle.len;
             while (j < json.len and (json[j] == ' ' or json[j] == '\t')) : (j += 1) {}
             if (j < json.len and json[j] == ':') break :blk j + 1;
@@ -853,7 +853,7 @@ test "extractJsonString: unicode surrogate pair" {
 
 test "socketPath: returns null for overly long name" {
     // A name so long it overflows the 256-byte buffer.
-    const long_name = "A" ** 256;
+    const long_name = &@as([256:0]u8, @splat('A'));
     var buf: [256]u8 = undefined;
     const result = socketPath(long_name, &buf);
     try std.testing.expectEqual(@as(?[]const u8, null), result);
@@ -925,17 +925,17 @@ test "fuzz: extractJsonString unicode-escape decoding stays valid and bounded" {
                 0 => {
                     const hi: u16 = 0xD800 + rnd.uintLessThan(u16, 0x400);
                     const lo: u16 = 0xDC00 + rnd.uintLessThan(u16, 0x400);
-                    n += (std.fmt.bufPrint(json[n..], "\\u{x:0>4}\\u{x:0>4}", .{ hi, lo }) catch break).len;
+                    n += (std.mem.print(json[n..], "\\u{x:0>4}\\u{x:0>4}", .{ hi, lo }) catch break).len;
                 },
                 // A lone high surrogate (the decoder must reject, no broken UTF-8).
                 1 => {
                     const hi: u16 = 0xD800 + rnd.uintLessThan(u16, 0x400);
-                    n += (std.fmt.bufPrint(json[n..], "\\u{x:0>4}", .{hi}) catch break).len;
+                    n += (std.mem.print(json[n..], "\\u{x:0>4}", .{hi}) catch break).len;
                 },
                 // A random BMP code point (covers 1/2/3-byte UTF-8 encoder paths).
                 2 => {
                     const cp: u16 = rnd.int(u16);
-                    n += (std.fmt.bufPrint(json[n..], "\\u{x:0>4}", .{cp}) catch break).len;
+                    n += (std.mem.print(json[n..], "\\u{x:0>4}", .{cp}) catch break).len;
                 },
                 // A `\u` with possibly-garbage hex digits (some non-hex).
                 3 => {
@@ -1060,7 +1060,7 @@ test "fuzz: QmpClient survives a malformed/garbage server" {
     var iter: usize = 0;
     while (iter < 40) : (iter += 1) {
         var path_buf: [108]u8 = undefined;
-        const path = try std.fmt.bufPrintZ(&path_buf, "/tmp/hangar-qmpfuzz-{d}-{d}.sock", .{ c_qmp.getpid(), iter });
+        const path = try std.mem.printSentinel(&path_buf, "/tmp/hangar-qmpfuzz-{d}-{d}.sock", .{ c_qmp.getpid(), iter }, 0);
         _ = c_qmp.unlink(path.ptr);
 
         const srv = c_qmp.socket(c_qmp.AF.UNIX, c_qmp.SOCK.STREAM, 0);
@@ -1123,7 +1123,9 @@ test "readResponse: exhausted event budget disconnects and discards pending repl
     defer _ = c_qmp.close(fds[1]);
     var client = QmpClient{ .stream = .{ .fd = fds[0] }, .connected = true };
     defer client.disconnect();
-    const replies = "{\"event\":\"STOP\"}\n" ** 100 ++ "{\"return\":{}}\n";
+    const event = "{\"event\":\"STOP\"}\n";
+    const events: [100][event.len]u8 = @splat(event.*);
+    const replies = std.mem.asBytes(&events).* ++ "{\"return\":{}}\n";
     @memcpy(client.rbuf[0..replies.len], replies);
     client.rbuf_len = replies.len;
 
@@ -1142,12 +1144,14 @@ test "readResponse: final allowed reply preserves the connection" {
         defer _ = c_qmp.close(fds[1]);
         var client = QmpClient{ .stream = .{ .fd = fds[0] }, .connected = true };
         defer client.disconnect();
-        const events = "{\"event\":\"STOP\"}\n" ** 99;
+        const event = "{\"event\":\"STOP\"}\n";
+        const event_lines: [99][event.len]u8 = @splat(event.*);
+        const events = std.mem.asBytes(&event_lines);
         @memcpy(client.rbuf[0..events.len], events);
         @memcpy(client.rbuf[events.len..][0..reply.len], reply);
         client.rbuf_len = events.len + reply.len;
 
-        if (std.mem.indexOf(u8, reply, "\"return\"") != null) {
+        if (std.mem.find(u8, reply, "\"return\"") != null) {
             try client.expectReturn();
         } else {
             try std.testing.expectError(error.CommandFailed, client.expectReturn());
@@ -1593,8 +1597,8 @@ test "fuzz: hmpReportedError never panics and matches a reference scan" {
         }
         const result = buf[0..n];
         const expected = result.len > 0 and
-            (std.mem.indexOf(u8, result, "Could not") != null or
-                std.mem.indexOf(u8, result, "Error") != null);
+            (std.mem.find(u8, result, "Could not") != null or
+                std.mem.find(u8, result, "Error") != null);
         try std.testing.expectEqual(expected, hmpReportedError(result));
     }
 }

@@ -21,7 +21,7 @@ pub fn parseDiskFormat(s: []const u8) vm.DiskFormat {
 pub fn parseNicMode(s: []const u8) vm.NetworkMode {
     // UI label matching (labels differ from toStr values).
     if (std.ascii.eqlIgnoreCase(s, "bridged")) return .bridge;
-    if (std.ascii.indexOfIgnoreCase(s, "gvproxy") != null) return .gvproxy;
+    if (std.ascii.findIgnoreCase(s, "gvproxy") != null) return .gvproxy;
     if (std.ascii.eqlIgnoreCase(s, "none")) return .none;
     // Fallback to exact toStr matching ("user", "bridge").
     return vm.NetworkMode.fromStr(s);
@@ -31,10 +31,10 @@ pub fn parseNicMode(s: []const u8) vm.NetworkMode {
 /// Matches case-insensitive substrings: "linux", "windows", "freebsd",
 /// "macos". Anything else (including "other") defaults to .other.
 pub fn parseGuestOs(s: []const u8) vm.GuestOs {
-    if (std.ascii.indexOfIgnoreCase(s, "linux") != null) return .linux;
-    if (std.ascii.indexOfIgnoreCase(s, "windows") != null) return .windows;
-    if (std.ascii.indexOfIgnoreCase(s, "freebsd") != null) return .freebsd;
-    if (std.ascii.indexOfIgnoreCase(s, "macos") != null) return .macos;
+    if (std.ascii.findIgnoreCase(s, "linux") != null) return .linux;
+    if (std.ascii.findIgnoreCase(s, "windows") != null) return .windows;
+    if (std.ascii.findIgnoreCase(s, "freebsd") != null) return .freebsd;
+    if (std.ascii.findIgnoreCase(s, "macos") != null) return .macos;
     return .other;
 }
 
@@ -44,7 +44,7 @@ pub fn parseGuestOs(s: []const u8) vm.GuestOs {
 pub fn parseBootOrder(s: []const u8) vm.BootOrder {
     if (std.ascii.eqlIgnoreCase(s, "cd/dvd")) return .cdrom_first;
     if (std.ascii.eqlIgnoreCase(s, "network (pxe)")) return .network_first;
-    if (std.ascii.indexOfIgnoreCase(s, "disk") != null) return .disk_first;
+    if (std.ascii.findIgnoreCase(s, "disk") != null) return .disk_first;
     return vm.BootOrder.fromStr(s);
 }
 
@@ -53,10 +53,10 @@ pub fn parseBootOrder(s: []const u8) vm.BootOrder {
 /// strings (e.g. "SPICE (recommended)"). Falls back to DisplayType.fromStr for exact
 /// toStr values. Unknown input falls back to the web-usable default (.vnc).
 pub fn parseDisplay(s: []const u8) vm.DisplayType {
-    if (std.ascii.indexOfIgnoreCase(s, "sdl") != null) return .sdl;
-    if (std.ascii.indexOfIgnoreCase(s, "spice") != null) return .spice;
-    if (std.ascii.indexOfIgnoreCase(s, "vnc") != null) return .vnc;
-    if (std.ascii.indexOfIgnoreCase(s, "none") != null or std.ascii.indexOfIgnoreCase(s, "headless") != null) return .none;
+    if (std.ascii.findIgnoreCase(s, "sdl") != null) return .sdl;
+    if (std.ascii.findIgnoreCase(s, "spice") != null) return .spice;
+    if (std.ascii.findIgnoreCase(s, "vnc") != null) return .vnc;
+    if (std.ascii.findIgnoreCase(s, "none") != null or std.ascii.findIgnoreCase(s, "headless") != null) return .none;
     return vm.DisplayType.fromStr(s);
 }
 
@@ -76,15 +76,15 @@ pub fn parseFirmware(s: []const u8) vm.BootFirmware {
 /// Handles full label names ("Virtio-GPU (virgl 3D)", "QXL (SPICE)", "Standard VGA", etc.)
 /// Falls back to GpuDevice.fromStr for exact toStr matches.
 pub fn parseGpuDevice(s: []const u8) vm.GpuDevice {
-    const accel = std.ascii.indexOfIgnoreCase(s, "virgl") != null or std.ascii.indexOfIgnoreCase(s, "3d") != null;
-    if (std.ascii.indexOfIgnoreCase(s, "virtio-gpu") != null) {
+    const accel = std.ascii.findIgnoreCase(s, "virgl") != null or std.ascii.findIgnoreCase(s, "3d") != null;
+    if (std.ascii.findIgnoreCase(s, "virtio-gpu") != null) {
         return if (accel) .virtio_gpu_gl else .virtio_gpu;
     }
-    if (std.ascii.indexOfIgnoreCase(s, "virtio-vga") != null) {
+    if (std.ascii.findIgnoreCase(s, "virtio-vga") != null) {
         return if (accel) .virtio_vga_gl else .virtio_vga;
     }
-    if (std.ascii.indexOfIgnoreCase(s, "qxl") != null) return .qxl;
-    if (std.ascii.indexOfIgnoreCase(s, "standard") != null and std.ascii.indexOfIgnoreCase(s, "vga") != null) return .std_vga;
+    if (std.ascii.findIgnoreCase(s, "qxl") != null) return .qxl;
+    if (std.ascii.findIgnoreCase(s, "standard") != null and std.ascii.findIgnoreCase(s, "vga") != null) return .std_vga;
     // Fallback for exact toStr values and unknown inputs.
     return vm.GpuDevice.fromStr(s);
 }
@@ -93,8 +93,8 @@ pub fn parseGpuDevice(s: []const u8) vm.GpuDevice {
 /// UI labels are matched first, then falls back to AudioDevice.fromStr
 /// for exact toStr values. Defaults to .none.
 pub fn parseAudio(s: []const u8) vm.AudioDevice {
-    if (std.ascii.indexOfIgnoreCase(s, "hda") != null) return .hda;
-    if (std.ascii.indexOfIgnoreCase(s, "ac97") != null) return .ac97;
+    if (std.ascii.findIgnoreCase(s, "hda") != null) return .hda;
+    if (std.ascii.findIgnoreCase(s, "ac97") != null) return .ac97;
     return vm.AudioDevice.fromStr(s);
 }
 
@@ -340,16 +340,16 @@ test "fuzz: all parsers consistency, never panic, return valid enum indices" {
         // Every parser must return an in-range variant (index < count) for
         // arbitrary input, a parser that fell back to an out-of-range
         // @enumFromInt would corrupt config silently, so assert it here.
-        try std.testing.expect(@intFromEnum(parseDiskFormat(s)) < vm.DiskFormat.count);
-        try std.testing.expect(@intFromEnum(parseNicMode(s)) < vm.NetworkMode.count);
-        try std.testing.expect(@intFromEnum(parseGuestOs(s)) < vm.GuestOs.count);
-        try std.testing.expect(@intFromEnum(parseBootOrder(s)) < vm.BootOrder.count);
-        try std.testing.expect(@intFromEnum(parseDisplay(s)) < vm.DisplayType.count);
-        try std.testing.expect(@intFromEnum(parseDisplayResolution(s)) < vm.DisplayResolution.count);
-        try std.testing.expect(@intFromEnum(parseFirmware(s)) < vm.BootFirmware.count);
-        try std.testing.expect(@intFromEnum(parseGpuDevice(s)) < vm.GpuDevice.count);
-        try std.testing.expect(@intFromEnum(parseAudio(s)) < vm.AudioDevice.count);
-        try std.testing.expect(@intFromEnum(parseAccel(s)) < vm.VmAccel.count);
+        try std.testing.expect(@backingInt(parseDiskFormat(s)) < vm.DiskFormat.count);
+        try std.testing.expect(@backingInt(parseNicMode(s)) < vm.NetworkMode.count);
+        try std.testing.expect(@backingInt(parseGuestOs(s)) < vm.GuestOs.count);
+        try std.testing.expect(@backingInt(parseBootOrder(s)) < vm.BootOrder.count);
+        try std.testing.expect(@backingInt(parseDisplay(s)) < vm.DisplayType.count);
+        try std.testing.expect(@backingInt(parseDisplayResolution(s)) < vm.DisplayResolution.count);
+        try std.testing.expect(@backingInt(parseFirmware(s)) < vm.BootFirmware.count);
+        try std.testing.expect(@backingInt(parseGpuDevice(s)) < vm.GpuDevice.count);
+        try std.testing.expect(@backingInt(parseAudio(s)) < vm.AudioDevice.count);
+        try std.testing.expect(@backingInt(parseAccel(s)) < vm.VmAccel.count);
         _ = parseU32OrDefault(s, rnd.int(u32));
     }
 }

@@ -78,7 +78,7 @@ pub fn renderVmDetail(req: []const u8, buf: []u8) ![]const u8 {
     const pf_e = if (v.hasPortForwards()) escapeJson(&pf_buf, v.getPortForwardsSlice()) else "";
 
     // First 32 fields
-    const part1 = std.fmt.bufPrint(buf[w..],
+    const part1 = std.mem.print(buf[w..],
         \\{{"idx":{d},"name":"{s}","status":"{s}","os":"{s}","mem":{d},"cpu":{d},"cpu_sockets":{d},"disk":{d},"disk_format":{d},"disk_cache":{d},"net":"{s}","fw":"{s}","hasIso":{s},"hasDisk":{s},"iso_path":"{s}","notes":"{s}","shared_folder":"{s}","usb_device":"{s}","usb_policy":{d},"guest_tools":{s},"autoprotect":{s},"autoprotect_interval":{d},"autoprotect_max":{d},"hasDisk2":{s},"disk2_size":{d},"disk2_path":"{s}","disk2_format":{d},"hasFloppy":{s},"floppy_path":"{s}","port_forwards":"{s}","tags":"{s}","folder":"{s}"
     , .{
         idx,                                    name_e,                               std.mem.span(v.status.toStr()),       std.mem.span(v.guest_os.label()),
@@ -93,7 +93,7 @@ pub fn renderVmDetail(req: []const u8, buf: []u8) ![]const u8 {
     w += part1.len;
 
     // Remaining fields: split to stay under 32-arg limit
-    const part2a = std.fmt.bufPrint(buf[w..],
+    const part2a = std.mem.print(buf[w..],
         \\,"mac":"{s}","nic2_mode":"{s}","nic2_mac":"{s}","nic3_mode":"{s}","nic3_mac":"{s}","num_displays":{d},"hasSerial":{s},"virtio_rng":{s},"guest_agent":{s},"watchdog":{d},"tpm":{s},"secure_boot":{s},"hyperv_enlightenments":{s},"hugepages":{s},"io_threads":{d},"disk_bps_throttle":{d},"disk_iops_throttle":{d}
     , .{
         if (v.nics[0].mac_len > 0) v.getMacAddressSlice() else "",
@@ -116,7 +116,7 @@ pub fn renderVmDetail(req: []const u8, buf: []u8) ![]const u8 {
     }) catch return error.RenderFailed;
     w += part2a.len;
 
-    const part2b = std.fmt.bufPrint(buf[w..],
+    const part2b = std.mem.print(buf[w..],
         \\,"ballooning":{s},"host_autostart":{s},"enable_3d":{s},"gpu_device":{d},"display":{d},"display_resolution":{d},"guest_os":{d},"audio":{d},"boot_order":{d},"rtc":{d},"cpu_model":"{s}","accel":"{s}","embed_display":{s},"vnc_port":{d},"spice_port":{d},"favorite":{s},"started":{d},"uptime_sec":{d}
     , .{
         if (v.ballooning) "true" else "false",
@@ -144,7 +144,7 @@ pub fn renderVmDetail(req: []const u8, buf: []u8) ![]const u8 {
     var nv_bufs: [7][96]u8 = undefined;
     var nv_e: [7][]const u8 = undefined;
     for (0..7) |ni| nv_e[ni] = if (v.nics[ni + 1].vnet_len > 0) escapeJson(&nv_bufs[ni], v.getNicVnetSliceAny(ni + 1)) else "";
-    const part2c = std.fmt.bufPrint(buf[w..],
+    const part2c = std.mem.print(buf[w..],
         \\,"nic4_mode":"{s}","nic4_mac":"{s}","nic5_mode":"{s}","nic5_mac":"{s}","nic6_mode":"{s}","nic6_mac":"{s}","nic7_mode":"{s}","nic7_mac":"{s}","nic8_mode":"{s}","nic8_mac":"{s}","nic2_vnet":"{s}","nic3_vnet":"{s}","nic4_vnet":"{s}","nic5_vnet":"{s}","nic6_vnet":"{s}","nic7_vnet":"{s}","nic8_vnet":"{s}"
     , .{
         std.mem.span(v.nics[3].mode.toStr()),
@@ -178,7 +178,7 @@ pub fn renderVmDetail(req: []const u8, buf: []u8) ![]const u8 {
     var ex3_buf: [vm.MAX_PATH]u8 = undefined;
     const ex3_e = if (v.hasExtraDisk(3)) escapeJson(&ex3_buf, v.getExtraDiskPathSlice(3)) else "";
 
-    const part2d = std.fmt.bufPrint(buf[w..],
+    const part2d = std.mem.print(buf[w..],
         \\,"extra0_path":"{s}","extra0_size":{d},"extra0_format":{d},"extra1_path":"{s}","extra1_size":{d},"extra1_format":{d},"extra2_path":"{s}","extra2_size":{d},"extra2_format":{d},"extra3_path":"{s}","extra3_size":{d},"extra3_format":{d}
     , .{
         ex0_e,
@@ -200,7 +200,7 @@ pub fn renderVmDetail(req: []const u8, buf: []u8) ![]const u8 {
     // it into its own buffer. This part closes the JSON object.
     var ci_esc: [vm.MAX_CLOUD_INIT * 3]u8 = undefined;
     const ci_e = if (v.hasCloudInit()) escapeJson(&ci_esc, v.getCloudInitSlice()) else "";
-    const part2e = std.fmt.bufPrint(buf[w..], ",\"cloud_init\":\"{s}\",\"id\":\"{s}\",\"vnet\":\"{s}\",\"video_stream\":{s},\"video_bitrate_kbps\":{d}}}", .{ ci_e, id_e, vnet_e, if (v.video_stream) "true" else "false", v.video_bitrate_kbps }) catch return error.RenderFailed;
+    const part2e = std.mem.print(buf[w..], ",\"cloud_init\":\"{s}\",\"id\":\"{s}\",\"vnet\":\"{s}\",\"video_stream\":{s},\"video_bitrate_kbps\":{d}}}", .{ ci_e, id_e, vnet_e, if (v.video_stream) "true" else "false", v.video_bitrate_kbps }) catch return error.RenderFailed;
     w += part2e.len;
 
     return buf[0..w];
@@ -262,7 +262,7 @@ pub fn renderJson(buf: []u8) usize {
         const vnet_e = if (v.vnet_len > 0) escapeJson(&vnet_buf, v.getVnetSlice()) else "";
 
         // First block: up through tags
-        const part1 = std.fmt.bufPrint(buf[w..],
+        const part1 = std.mem.print(buf[w..],
             \\{{"idx":{d},"name":"{s}","status":"{s}","os":"{s}","mem":{d},"cpu":{d},"cpu_sockets":{d},"disk":{d},"disk_format":{d},"disk_cache":{d},"net":"{s}","fw":"{s}","hasIso":{s},"hasDisk":{s},"iso_path":"{s}","notes":"{s}","shared_folder":"{s}","usb_device":"{s}","usb_policy":{d},"guest_tools":{s},"autoprotect":{s},"autoprotect_interval":{d},"autoprotect_max":{d},"hasDisk2":{s},"disk2_size":{d},"disk2_path":"{s}","disk2_format":{d},"hasFloppy":{s},"floppy_path":"{s}","port_forwards":"{s}","tags":"{s}","folder":"{s}"
         , .{
             i,                                      name_e,                               std.mem.span(v.status.toStr()),       std.mem.span(v.guest_os.label()),
@@ -280,7 +280,7 @@ pub fn renderJson(buf: []u8) usize {
         w += part1.len;
 
         // Remaining fields: split to stay under 32-arg limit
-        const part2a = std.fmt.bufPrint(buf[w..],
+        const part2a = std.mem.print(buf[w..],
             \\,"mac":"{s}","nic2_mode":"{s}","nic2_mac":"{s}","nic3_mode":"{s}","nic3_mac":"{s}","num_displays":{d},"hasSerial":{s},"virtio_rng":{s},"guest_agent":{s},"watchdog":{d},"tpm":{s},"secure_boot":{s},"hyperv_enlightenments":{s},"hugepages":{s},"io_threads":{d},"disk_bps_throttle":{d},"disk_iops_throttle":{d}
         , .{
             if (v.nics[0].mac_len > 0) v.getMacAddressSlice() else "",
@@ -306,7 +306,7 @@ pub fn renderJson(buf: []u8) usize {
         };
         w += part2a.len;
 
-        const part2b = std.fmt.bufPrint(buf[w..],
+        const part2b = std.mem.print(buf[w..],
             \\,"ballooning":{s},"host_autostart":{s},"enable_3d":{s},"gpu_device":{d},"display":{d},"display_resolution":{d},"guest_os":{d},"audio":{d},"boot_order":{d},"rtc":{d},"cpu_model":"{s}","accel":"{s}","embed_display":{s},"vnc_port":{d},"spice_port":{d},"favorite":{s},"started":{d},"uptime_sec":{d}
         , .{
             if (v.ballooning) "true" else "false",
@@ -337,7 +337,7 @@ pub fn renderJson(buf: []u8) usize {
         var nv_bufs: [7][96]u8 = undefined;
         var nv_e: [7][]const u8 = undefined;
         for (0..7) |ni| nv_e[ni] = if (v.nics[ni + 1].vnet_len > 0) escapeJson(&nv_bufs[ni], v.getNicVnetSliceAny(ni + 1)) else "";
-        const part2c = std.fmt.bufPrint(buf[w..],
+        const part2c = std.mem.print(buf[w..],
             \\,"nic4_mode":"{s}","nic4_mac":"{s}","nic5_mode":"{s}","nic5_mac":"{s}","nic6_mode":"{s}","nic6_mac":"{s}","nic7_mode":"{s}","nic7_mac":"{s}","nic8_mode":"{s}","nic8_mac":"{s}","nic2_vnet":"{s}","nic3_vnet":"{s}","nic4_vnet":"{s}","nic5_vnet":"{s}","nic6_vnet":"{s}","nic7_vnet":"{s}","nic8_vnet":"{s}"
         , .{
             std.mem.span(v.nics[3].mode.toStr()),
@@ -374,7 +374,7 @@ pub fn renderJson(buf: []u8) usize {
         var ex3_buf: [vm.MAX_PATH]u8 = undefined;
         const ex3_e = if (v.hasExtraDisk(3)) escapeJson(&ex3_buf, v.getExtraDiskPathSlice(3)) else "";
 
-        const part2d = std.fmt.bufPrint(buf[w..],
+        const part2d = std.mem.print(buf[w..],
             \\,"extra0_path":"{s}","extra0_size":{d},"extra0_format":{d},"extra1_path":"{s}","extra1_size":{d},"extra1_format":{d},"extra2_path":"{s}","extra2_size":{d},"extra2_format":{d},"extra3_path":"{s}","extra3_size":{d},"extra3_format":{d},"id":"{s}","vnet":"{s}","video_stream":{s},"video_bitrate_kbps":{d}}}
         , .{
             ex0_e,
@@ -503,7 +503,7 @@ test "vmrender: renderVmDetail emits populated fields with escaping" {
         "\"uptime_sec\":", // value varies with the clock; presence is the contract
         "\"video_stream\":false,\"video_bitrate_kbps\":0}",
     }) |needle| {
-        try std.testing.expect(std.mem.indexOf(u8, out, needle) != null);
+        try std.testing.expect(std.mem.find(u8, out, needle) != null);
     }
 
     // Out-of-range idx renders the empty object, not an OOB read.
@@ -536,7 +536,7 @@ test "vmrender: renderJson wraps populated VMs in the list array" {
         "\"started\":42",
         "\"started\":0",
     }) |needle| {
-        try std.testing.expect(std.mem.indexOf(u8, buf[0..n], needle) != null);
+        try std.testing.expect(std.mem.find(u8, buf[0..n], needle) != null);
     }
 
     // A buffer too small for even one VM reports overflow as 0.

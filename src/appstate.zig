@@ -13,13 +13,13 @@ pub const MAX_VMS = vm.MAX_VMS;
 
 // ── VM state ────────────────────────────────────────────────────────
 
-pub var vms: [MAX_VMS]vm.VmConfig = [_]vm.VmConfig{.{}} ** MAX_VMS;
+pub var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
 pub var vm_count: usize = 0;
 pub var vms_mutex: sync.SpinMutex = .{};
 pub var prefs: vm.Prefs = .{};
 pub var g_vmm: hv_iface.Vmm = undefined;
 pub var g_vmm_ready: bool = false;
-pub var g_vmm_handles: [MAX_VMS]?hv_iface.VmmHandle = .{null} ** MAX_VMS;
+pub var g_vmm_handles: [MAX_VMS]?hv_iface.VmmHandle = @splat(null);
 
 // ── Power-transition guard ──────────────────────────────────────────
 // Power on/off runs its blocking fork/exec/reap WITHOUT vms_mutex held (so the
@@ -29,7 +29,7 @@ pub var g_vmm_handles: [MAX_VMS]?hv_iface.VmmHandle = .{null} ** MAX_VMS;
 // id, not slot, because the array shifts on delete during the unlocked window.
 // All helpers require vms_mutex.
 var transition_ids: [MAX_VMS][32]u8 = undefined;
-var transition_lens: [MAX_VMS]u8 = [_]u8{0} ** MAX_VMS;
+var transition_lens: [MAX_VMS]u8 = @splat(0);
 
 /// True if `id` is already mid power-transition. Caller holds vms_mutex.
 pub fn isTransitioning(id: []const u8) bool {

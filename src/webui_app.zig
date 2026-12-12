@@ -37,14 +37,14 @@ fn findBackendBinary(buf: []u8) ![:0]const u8 {
     if (link_len < 0 or link_len >= buf.len) return error.SelfExePathFailed;
     const exe_path = buf[0..@intCast(link_len)];
 
-    if (std.mem.lastIndexOfScalar(u8, exe_path, '/')) |slash| {
+    if (std.mem.findScalarLast(u8, exe_path, '/')) |slash| {
         const dir_end = slash + 1;
         const dir = exe_path[0..dir_end];
         // Copy dir to a separate buffer to avoid @memcpy alias when
-        // bufPrintZ writes back into buf while reading from dir.
+        // printSentinel writes back into buf while reading from dir.
         var dir_buf: [4096]u8 = undefined;
         @memcpy(dir_buf[0..dir.len], dir);
-        const candidate = try std.fmt.bufPrintZ(buf, "{s}hangar-web", .{dir_buf[0..dir.len]});
+        const candidate = try std.mem.printSentinel(buf, "{s}hangar-web", .{dir_buf[0..dir.len]}, 0);
         const fd = std.c.open(candidate, .{ .ACCMODE = .RDONLY });
         if (fd >= 0) {
             _ = std.c.close(fd);
@@ -124,7 +124,7 @@ fn spawnBackend(port: u16) !void {
             .family = std.c.AF.INET,
             .port = std.mem.nativeToBig(u16, port),
             .addr = std.mem.nativeToBig(u32, bind_ip),
-            .zero = [_]u8{0} ** 8,
+            .zero = @splat(0),
         };
 
         if (std.c.connect(sock, @ptrCast(&addr), @sizeOf(std.c.sockaddr.in)) == 0) {
@@ -192,7 +192,7 @@ const usage =
     \\
 ;
 
-const version_str = "hangar-webui 0.6.0\n";
+const version_str = "hangar-webui 0.7.0\n";
 
 /// Argument classes for the desktop wrapper's minimal flag set. It takes no
 /// positional arguments, so a bare word is `.other` and the app launches; a
@@ -228,7 +228,7 @@ pub fn main(init: std.process.Init) !void {
                 var safe_buf: [64]u8 = undefined;
                 const safe = wlog.sanitizeLogText(&safe_buf, arg[0..@min(arg.len, safe_buf.len)]);
                 var buf: [160]u8 = undefined;
-                const msg = std.fmt.bufPrintZ(&buf, "Error: unknown option '{s}' (run with --help for usage)\n", .{safe}) catch "Error: unknown option\n";
+                const msg = std.mem.printSentinel(&buf, "Error: unknown option '{s}' (run with --help for usage)\n", .{safe}, 0) catch "Error: unknown option\n";
                 _ = std.c.write(2, msg.ptr, msg.len);
                 std.process.exit(2);
             },
@@ -259,7 +259,7 @@ pub fn main(init: std.process.Init) !void {
     w.setCenter();
 
     var url_buf: [64]u8 = undefined;
-    const url = try std.fmt.bufPrintZ(&url_buf, "http://127.0.0.1:{d}", .{port});
+    const url = try std.mem.printSentinel(&url_buf, "http://127.0.0.1:{d}", .{port}, 0);
 
     // Show the window using WebView for a native desktop experience.
     w.showWv(url) catch {

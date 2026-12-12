@@ -44,7 +44,7 @@ pub fn totalRamMb() u32 {
 /// unit/fuzz testable against captured (and adversarial) meminfo content.
 pub fn parseMemTotalMb(text: []const u8) u32 {
     const key = "MemTotal:";
-    const at = std.mem.indexOf(u8, text, key) orelse return 0;
+    const at = std.mem.find(u8, text, key) orelse return 0;
     var i = at + key.len;
     while (i < text.len and (text[i] == ' ' or text[i] == '\t')) i += 1;
     const start = i;
@@ -56,7 +56,7 @@ pub fn parseMemTotalMb(text: []const u8) u32 {
 
 /// Host capacity as JSON into `buf`: physical cores + total RAM (MiB).
 pub fn hostJson(buf: []u8) []const u8 {
-    return std.fmt.bufPrint(buf, "{{\"cpu_cores\":{d},\"ram_mb\":{d}}}", .{ cpuCount(), totalRamMb() }) catch "{}";
+    return std.mem.print(buf, "{{\"cpu_cores\":{d},\"ram_mb\":{d}}}", .{ cpuCount(), totalRamMb() }) catch "{}";
 }
 
 // ── Tests ───────────────────────────────────────────────────────────
@@ -100,6 +100,6 @@ test "fuzz: parseMemTotalMb never panics on random bytes" {
 test "hostinfo: hostJson is well-formed" {
     var buf: [128]u8 = undefined;
     const j = hostJson(&buf);
-    try t.expect(std.mem.indexOf(u8, j, "\"cpu_cores\":") != null);
-    try t.expect(std.mem.indexOf(u8, j, "\"ram_mb\":") != null);
+    try t.expect(std.mem.find(u8, j, "\"cpu_cores\":") != null);
+    try t.expect(std.mem.find(u8, j, "\"ram_mb\":") != null);
 }

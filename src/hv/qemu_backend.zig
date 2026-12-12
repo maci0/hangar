@@ -64,7 +64,7 @@ fn getQv(ctx: hv.VmmHandle) *QemuVm {
 
 fn isAccelAvailable(accel: hv.Accelerator) bool {
     _ = accel;
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .linux => x: {
             std.Io.Dir.cwd().access(appio.io(), "/dev/kvm", .{}) catch break :x false;
             break :x true;
@@ -149,7 +149,7 @@ fn alwaysNo(_: hv.Accelerator) bool {
 }
 
 test "Backend enum has qemu as default" {
-    try std.testing.expectEqual(hv.Backend.qemu, @as(hv.Backend, @enumFromInt(0)));
+    try std.testing.expectEqual(hv.Backend.qemu, @as(hv.Backend, @fromBackingInt(@intCast(0))));
 }
 
 test "qemu_backend fuzz: createVmm with random VmAccel never panics" {

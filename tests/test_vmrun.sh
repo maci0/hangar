@@ -35,7 +35,7 @@ expect_contains() {
     local desc="$1" needle="$2"; shift 2
     local out
     out="$("$@" 2>&1)"
-    if printf '%s' "$out" | grep -qF "$needle"; then
+    if grep -qF -- "$needle" <<< "$out"; then
         echo "  PASS: $desc"; PASS=$((PASS + 1))
     else
         echo "  FAIL: $desc, output missing '$needle'"

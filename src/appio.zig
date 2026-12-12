@@ -158,7 +158,7 @@ test "appio fuzz: sleepMs tolerates random small durations" {
 /// `.scratch/` at the repo root instead.
 fn testScratchPath(buf: []u8, comptime name: []const u8) ![:0]u8 {
     std.Io.Dir.cwd().createDirPath(io(), ".scratch") catch {};
-    return std.fmt.bufPrintZ(buf, ".scratch/" ++ name, .{std.c.getpid()});
+    return std.mem.printSentinel(buf, ".scratch/" ++ name, .{std.c.getpid()}, 0);
 }
 
 test "appio: writeFileAtomic round-trips and overwrites" {
@@ -189,7 +189,7 @@ test "appio: writeFileAtomic creates owner-only (0o600) files" {
     var f = try std.Io.Dir.cwd().openFile(io(), path, .{});
     defer f.close(io());
     const st = try f.stat(io());
-    try testing.expectEqual(@as(std.posix.mode_t, 0o600), st.permissions.toMode() & 0o777);
+    try testing.expectEqual(@as(std.c.mode_t, 0o600), st.permissions.toMode() & 0o777);
 }
 
 test "appio fuzz: writeFileAtomic never panics on random byte payloads" {

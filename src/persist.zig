@@ -277,7 +277,7 @@ fn emitJsonStr(list: *List, alloc: std.mem.Allocator, s: []const u8) !void {
                     // Buffer is exactly 6 bytes for \uXXXX (c < 0x20), so the
                     // format always fits and bufPrint cannot fail here.
                     var esc_buf: [6]u8 = undefined;
-                    const esc = std.fmt.bufPrint(&esc_buf, "\\u{x:0>4}", .{@as(u32, c)}) catch unreachable;
+                    const esc = std.mem.print(&esc_buf, "\\u{x:0>4}", .{@as(u32, c)}) catch unreachable;
                     try list.appendSlice(alloc, esc);
                 } else {
                     try list.append(alloc, c);
@@ -290,7 +290,7 @@ fn emitJsonStr(list: *List, alloc: std.mem.Allocator, s: []const u8) !void {
 
 fn emitInt(list: *List, alloc: std.mem.Allocator, val: anytype) !void {
     var buf: [32]u8 = undefined;
-    const s = std.fmt.bufPrint(&buf, "{d}", .{val}) catch
+    const s = std.mem.print(&buf, "{d}", .{val}) catch
         return error.OutOfMemory;
     try list.appendSlice(alloc, s);
 }
@@ -399,19 +399,19 @@ fn emitVmJson(list: *List, alloc: std.mem.Allocator, cfg: *const vm.VmConfig) !v
     var ed_i: usize = 0;
     while (ed_i < 4) : (ed_i += 1) {
         var kbuf: [40]u8 = undefined;
-        const path_key = std.fmt.bufPrint(&kbuf, "      \"extra_disk_{d}_path\": ", .{ed_i}) catch unreachable;
+        const path_key = std.mem.print(&kbuf, "      \"extra_disk_{d}_path\": ", .{ed_i}) catch unreachable;
         try emit(list, alloc, path_key);
         try emitJsonStr(list, alloc, cfg.getExtraDiskPathSlice(ed_i));
         try emit(list, alloc, ",\n");
 
         var sbuf: [40]u8 = undefined;
-        const size_key = std.fmt.bufPrint(&sbuf, "      \"extra_disk_{d}_size_gb\": ", .{ed_i}) catch unreachable;
+        const size_key = std.mem.print(&sbuf, "      \"extra_disk_{d}_size_gb\": ", .{ed_i}) catch unreachable;
         try emit(list, alloc, size_key);
         try emitInt(list, alloc, cfg.extra_disks[ed_i].size_gb);
         try emit(list, alloc, ",\n");
 
         var fbuf: [40]u8 = undefined;
-        const fmt_key = std.fmt.bufPrint(&fbuf, "      \"extra_disk_{d}_format\": ", .{ed_i}) catch unreachable;
+        const fmt_key = std.mem.print(&fbuf, "      \"extra_disk_{d}_format\": ", .{ed_i}) catch unreachable;
         try emit(list, alloc, fmt_key);
         try emitJsonStr(list, alloc, std.mem.span(cfg.extra_disks[ed_i].format.toStr()));
         try emit(list, alloc, ",\n");
@@ -429,19 +429,19 @@ fn emitVmJson(list: *List, alloc: std.mem.Allocator, cfg: *const vm.VmConfig) !v
     var nic_i: usize = 1;
     while (nic_i < 8) : (nic_i += 1) {
         var key_buf: [32]u8 = undefined;
-        const mode_key = std.fmt.bufPrint(&key_buf, "      \"nic{d}_mode\": ", .{nic_i + 1}) catch unreachable;
+        const mode_key = std.mem.print(&key_buf, "      \"nic{d}_mode\": ", .{nic_i + 1}) catch unreachable;
         try emit(list, alloc, mode_key);
         try emitJsonStr(list, alloc, std.mem.span(cfg.nics[nic_i].mode.toStr()));
         try emit(list, alloc, ",\n");
 
         var mac_key_buf: [32]u8 = undefined;
-        const mac_key = std.fmt.bufPrint(&mac_key_buf, "      \"nic{d}_mac\": ", .{nic_i + 1}) catch unreachable;
+        const mac_key = std.mem.print(&mac_key_buf, "      \"nic{d}_mac\": ", .{nic_i + 1}) catch unreachable;
         try emit(list, alloc, mac_key);
         try emitJsonStr(list, alloc, cfg.getNicMacSliceAny(nic_i));
         try emit(list, alloc, ",\n");
 
         var vnet_key_buf: [32]u8 = undefined;
-        const vnet_key = std.fmt.bufPrint(&vnet_key_buf, "      \"nic{d}_vnet\": ", .{nic_i + 1}) catch unreachable;
+        const vnet_key = std.mem.print(&vnet_key_buf, "      \"nic{d}_vnet\": ", .{nic_i + 1}) catch unreachable;
         try emit(list, alloc, vnet_key);
         try emitJsonStr(list, alloc, cfg.getNicVnetSliceAny(nic_i));
         try emit(list, alloc, ",\n");
@@ -796,7 +796,7 @@ fn parseJsonIntGeneric(comptime T: type, s: []const u8) ?struct { value: T, rest
     if (i == 0) return null;
     if (i > 1 and s[0] == '0') return null;
     const rest = skipWs(s[i..]);
-    if (rest.len > 0 and std.mem.indexOfScalar(u8, ",}]", rest[0]) == null) return null;
+    if (rest.len > 0 and std.mem.findScalar(u8, ",}]", rest[0]) == null) return null;
     const val = std.fmt.parseInt(T, s[0..i], 10) catch return null;
     return .{ .value = val, .rest = s[i..] };
 }
@@ -811,7 +811,7 @@ fn parseJsonIntSignedGeneric(comptime T: type, s: []const u8) ?struct { value: T
     const start: usize = if (s[0] == '-') 1 else 0;
     if (i - start > 1 and s[start] == '0') return null;
     const rest = skipWs(s[i..]);
-    if (rest.len > 0 and std.mem.indexOfScalar(u8, ",}]", rest[0]) == null) return null;
+    if (rest.len > 0 and std.mem.findScalar(u8, ",}]", rest[0]) == null) return null;
     const val = std.fmt.parseInt(T, s[0..i], 10) catch return null;
     return .{ .value = val, .rest = s[i..] };
 }
@@ -1432,7 +1432,7 @@ fn parseVersion(content: []const u8) u32 {
     const r = parseJsonInt(value) orelse return 1;
     if (r.value > CONFIG_VERSION) {
         var msg_buf: [128]u8 = undefined;
-        wlog.logWarn(std.fmt.bufPrint(&msg_buf, "config file version newer than supported (max {d}); some settings may be ignored", .{CONFIG_VERSION}) catch "config file version newer than supported; some settings may be ignored");
+        wlog.logWarn(std.mem.print(&msg_buf, "config file version newer than supported (max {d}); some settings may be ignored", .{CONFIG_VERSION}) catch "config file version newer than supported; some settings may be ignored");
     }
     return r.value;
 }
@@ -1554,7 +1554,7 @@ pub fn load(vms: *[MAX_VMS]vm.VmConfig, allocator: std.mem.Allocator, prefs_out:
             // problem (AccessDenied), an I/O error, and an oversize file from the
             // log alone: saves are about to be refused, so the cause matters.
             var ebuf: [160]u8 = undefined;
-            wlog.logErr(std.fmt.bufPrint(&ebuf, "persist: load failed to read vms.json ({s}), existing config not loaded, saves disabled until restart", .{@errorName(e)}) catch "persist: load failed to read vms.json (existing config not loaded)");
+            wlog.logErr(std.mem.print(&ebuf, "persist: load failed to read vms.json ({s}), existing config not loaded, saves disabled until restart", .{@errorName(e)}) catch "persist: load failed to read vms.json (existing config not loaded)");
             // Block save() from overwriting the unreadable-but-present file
             // with our empty in-memory list and destroying the user's VMs.
             @atomicStore(bool, &load_read_failed, true, .seq_cst);
@@ -1671,7 +1671,7 @@ test "persist: malformed preference values cannot supply sibling fields" {
     var vms: [MAX_VMS]vm.VmConfig = undefined;
     for (keys) |key| {
         for (invalid_values) |value| {
-            const json = try std.fmt.bufPrint(&buf, "{{\"prefs\":{{\"{s}\":{s},\"win_y\":-55}},\"vms\":[]}}", .{ key, value });
+            const json = try std.mem.print(&buf, "{{\"prefs\":{{\"{s}\":{s},\"win_y\":-55}},\"vms\":[]}}", .{ key, value });
             var prefs = vm.Prefs{};
             try std.testing.expectEqual(@as(usize, 0), loadFromSlice(&vms, json, &prefs));
             try std.testing.expectEqual((vm.Prefs{}).win_x, prefs.win_x);
@@ -1687,7 +1687,7 @@ test "persist fuzz: malformed preference containers preserve sibling values" {
     for (0..256) |_| {
         const nested = rnd.intRangeAtMost(i32, 0, 1000);
         const expected = rnd.intRangeAtMost(i32, -1000, -1);
-        const json = try std.fmt.bufPrint(
+        const json = try std.mem.print(
             &buf,
             "{{\"prefs\":{{\"win_x\":{d},\"default_vm_dir\":[{{\"win_x\":{d}" ++ "}}],\"win_y\":{d}" ++ "}}}}",
             .{ expected, nested, expected },
@@ -1704,8 +1704,8 @@ test "persist: full inventory with escaped fields fits the file read limit" {
     const alloc = std.testing.allocator;
     var cfg = vm.VmConfig{};
     cfg.setId("full-inventory");
-    const path = [_]u8{0x01} ** vm.MAX_PATH;
-    const cloud_init = [_]u8{0x01} ** vm.MAX_CLOUD_INIT;
+    const path: [vm.MAX_PATH]u8 = @splat(0x01);
+    const cloud_init: [vm.MAX_CLOUD_INIT]u8 = @splat(0x01);
     cfg.setDiskPath(&path);
     cfg.setIsoPath(&path);
     cfg.setSavedStatePath(&path);
@@ -1757,7 +1757,7 @@ test "persist: secondary NIC modes preserve valid values and default to none" {
     var buf: [256]u8 = undefined;
     for (1..vm.MAX_NICS) |idx| {
         for (cases) |case| {
-            const json = try std.fmt.bufPrint(&buf, "{{\"vms\":[{{\"id\":\"nic-test\",\"nic{d}_mode\":\"{s}\"}}]}}", .{ idx + 1, case.value });
+            const json = try std.mem.print(&buf, "{{\"vms\":[{{\"id\":\"nic-test\",\"nic{d}_mode\":\"{s}\"}}]}}", .{ idx + 1, case.value });
             try std.testing.expectEqual(@as(usize, 1), loadFromSlice(&vms, json, &prefs));
             try std.testing.expectEqual(vm.NetworkMode.user, vms[0].nics[0].mode);
             for (1..vm.MAX_NICS) |nic_idx| {
@@ -1778,7 +1778,7 @@ test "fuzz: unknown secondary NIC modes never enable an adapter on load" {
         const len = rnd.uintLessThan(usize, value.len + 1);
         for (value[0..len]) |*b| b.* = rnd.intRangeAtMost(u8, '0', '9');
         for (1..vm.MAX_NICS) |idx| {
-            const json = try std.fmt.bufPrint(&buf, "{{\"vms\":[{{\"id\":\"nic-test\",\"nic{d}_mode\":\"{s}\"}}]}}", .{ idx + 1, value[0..len] });
+            const json = try std.mem.print(&buf, "{{\"vms\":[{{\"id\":\"nic-test\",\"nic{d}_mode\":\"{s}\"}}]}}", .{ idx + 1, value[0..len] });
             try std.testing.expectEqual(@as(usize, 1), loadFromSlice(&vms, json, &prefs));
             for (vms[0].nics[1..]) |nic| try std.testing.expectEqual(vm.NetworkMode.none, nic.mode);
         }
@@ -3480,7 +3480,7 @@ test "save: full JSON build + loadFromSlice round-trip" {
     try emit(&list, alloc, "\n  ]\n}\n");
 
     // Parse the full JSON back via loadFromSlice.
-    var vms: [MAX_VMS]vm.VmConfig = [_]vm.VmConfig{.{}} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
     var parsed_prefs: vm.Prefs = .{};
     const n = loadFromSlice(&vms, list.items, &parsed_prefs);
 
@@ -3546,7 +3546,7 @@ test "parseJsonIntSigned64: fuzz round-trip via emitInt" {
     var i: usize = 0;
     while (i < 4096) : (i += 1) {
         const v = rnd.int(i64);
-        const s = std.fmt.bufPrint(&buf, "{d},", .{v}) catch unreachable;
+        const s = std.mem.print(&buf, "{d},", .{v}) catch unreachable;
         const r = parseJsonIntSigned64(s).?;
         try std.testing.expectEqual(v, r.value);
         try std.testing.expectEqualStrings(",", r.rest);
@@ -3592,7 +3592,7 @@ test "prefs: negative window coordinates survive round-trip" {
     try emitInt(&list, alloc, prefs.win_h);
     try emit(&list, alloc, "\n  },\n  \"vms\": []\n}\n");
 
-    var vms: [MAX_VMS]vm.VmConfig = [_]vm.VmConfig{.{}} ** MAX_VMS;
+    var vms: [MAX_VMS]vm.VmConfig = @splat(.{});
     var parsed_prefs: vm.Prefs = .{};
     _ = loadFromSlice(&vms, list.items, &parsed_prefs);
 

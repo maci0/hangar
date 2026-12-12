@@ -1,7 +1,7 @@
 # AGENTS.md: Hangar
 
 Lightweight QEMU VM manager with web UI and optional native WebView wrapper.
-Zig 0.16.0. No libvirt.
+Zig 0.17.1. No libvirt.
 
 Original code is GPL-3.0-or-later (`LICENSE`, `README.md`); dependency notices stay
 separate. Private reports use `SECURITY.md`. Append change evidence to `PROVENANCE.md`.
@@ -55,6 +55,8 @@ configuration cannot change the blocking rule set. `lint-yaml` passes `-c` for
 the same reason and runs `yamllint --no-warnings`, so every rule in `.yamllint`
 blocks. Both tools are installed in CI from apt: a version the checked-in
 configs do not parse must fail loudly, not pass quietly.
+CI installs system build dependencies from the Ubuntu runner's signed Ubuntu
+sources. The workflow excludes unrelated vendor package feeds on the runner.
 
 ### Running a single test module
 
@@ -82,7 +84,7 @@ the standalone daemon integration suite. `zig build --help` lists all steps.
 Tests and the three shipped executables must use `use_llvm = true, use_lld = true`.
 The shipped executables also enable PIE.
 
-### Zig 0.16 `std.Io` migration
+### `std.Io`
 Filesystem, process, networking, and threading go through `std.Io`. Never use the removed/emptied APIs:
 
 - FS: `std.Io.Dir.cwd().<op>(appio.io(), ...)`, never `std.fs.cwd()`.
@@ -91,8 +93,10 @@ Filesystem, process, networking, and threading go through `std.Io`. Never use th
 - Env / sleep / clock: `appio.getenv`, `appio.sleepMs`, `std.c.clock_gettime`.
 - Process spawn for QEMU: `qemu.forkExec` / `qemu.runWait` (manual `fork` + `execvp`). These preserve the real environment (`DISPLAY`, `HOME`, `XDG_RUNTIME_DIR`, ...). Never `std.process.spawn`.
 
-### No glib `@cImport`
-Zig 0.16's C importer rejects GLib headers (they emit file-scope `_Pragma`). No module links GLib/gio; the SPICE path is a raw TCP relay in `wsproxy.zig` + the vendored browser client. rfb (VNC) headers may be `@cImport`'ed.
+### C bindings
+Use the pinned Zig translate-c package from the build graph for libvncclient.
+No module links GLib/gio. The SPICE path is a raw TCP relay in `wsproxy.zig`
+with the vendored browser client.
 
 ## State & Wiring
 
@@ -148,17 +152,17 @@ For any non-local deployment, set a strong `KV_API_KEY` (which is also what expo
 
 ## Zig Idioms & Rules
 
-Target **Zig 0.16.0**. Never write code that assumes older `std.fs`, `std.net`, `std.posix`, or `std.Thread` APIs. See the `std.Io` migration constraint above for the required replacements.
+Target **Zig 0.17.1**. Never write code that assumes older `std.fs`, `std.net`, `std.posix`, or `std.Thread` APIs. See the `std.Io` migration constraint above for the required replacements.
 
 ### Builtins & comptime
-- Prefer builtins/comptime over hand-rolled bit or type work: `@typeInfo`, `@intCast`, `@enumFromInt`, `@memcpy`, `@atomicLoad`/`@atomicStore`.
+- Prefer builtins/comptime over hand-rolled bit or type work: `@typeInfo`, `@intCast`, `@fromBackingInt`, `@splat`, `@memcpy`, `@atomicLoad`/`@atomicStore`.
 - There is **no** `@builtin`. Platform/build info comes from `const builtin = @import("builtin");`.
 
 ### Avoid low-level OS work
 - No direct syscalls; no new `fork`/`exec` code.
-- Avoid `std.os`, `std.posix`, and raw libc unless there is no Zig 0.16 API.
+- Avoid `std.os`, `std.posix`, and raw libc unless there is no suitable standard-library API.
 - Keep existing low-level code behind the local wrappers (`usock`, `appio`, `qemu`).
-- Process spawning: use `std.process` only where Zig 0.16 environment handling is safe. Keep QEMU/`qemu-img` on the existing `qemu.forkExec`/`runWait` wrapper until the env-stripping issue is proven fixed with tests.
+- Process spawning: use `std.process` only where its environment handling is safe. Keep QEMU/`qemu-img` on the existing `qemu.forkExec`/`runWait` wrapper until the env-stripping issue is proven fixed with tests.
 
 ### Ownership
 - Functions that allocate must document who frees.
@@ -180,6 +184,7 @@ Target **Zig 0.16.0**. Never write code that assumes older `std.fs`, `std.net`, 
 - Keep link/backend choices explicit (`use_llvm`/`use_lld`, see constraint above).
 - Resolve native headers through the target toolchain and system-library discovery, not a hardcoded `/usr/include`.
 - Avoid global-machine assumptions; prefer project-local cache/config for reproducible test runs.
+- Configure cache locations through Zig's CLI or environment. CI uses `ZIG_GLOBAL_CACHE_DIR` to keep shared compiler artifacts inside the cached workspace directory.
 - The default target is the baseline CPU model (an explicit `-Dcpu` still overrides), so artifacts do not vary with the build host's CPU features.
 
 ## References

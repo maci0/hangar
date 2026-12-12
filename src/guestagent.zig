@@ -23,14 +23,14 @@ pub fn parseIpv4s(json: []const u8, out: []u8) []const u8 {
     var w: usize = 0;
     var cur = json;
     const key = "\"ip-address\":\"";
-    while (std.mem.indexOf(u8, cur, key)) |at| {
+    while (std.mem.find(u8, cur, key)) |at| {
         const after = cur[at + key.len ..];
-        const end = std.mem.indexOfScalar(u8, after, '"') orelse break;
+        const end = std.mem.findScalar(u8, after, '"') orelse break;
         const addr = after[0..end];
         cur = after[end..];
         // IPv4 only (has '.', no ':'); skip loopback.
-        if (std.mem.indexOfScalar(u8, addr, ':') != null) continue;
-        if (std.mem.indexOfScalar(u8, addr, '.') == null) continue;
+        if (std.mem.findScalar(u8, addr, ':') != null) continue;
+        if (std.mem.findScalar(u8, addr, '.') == null) continue;
         if (std.mem.startsWith(u8, addr, "127.")) continue;
         // The `ip-address` field is supplied by the (untrusted) guest agent. Accept
         // strictly digit+dot bytes so a hostile value can never carry `"` `\` or
@@ -79,7 +79,7 @@ pub fn query(req: []const u8, out: []u8) []const u8 {
     // Defense in depth: a hand-edited config name must not traverse out of /tmp.
     if (!qmp.isPathSafeName(name_buf[0..name_len])) return "{\"ips\":\"\"}";
     var sock_buf: [128]u8 = undefined;
-    const sock = std.fmt.bufPrint(&sock_buf, "/tmp/hangar-ga-{s}.sock", .{name_buf[0..name_len]}) catch return "{\"ips\":\"\"}";
+    const sock = std.mem.print(&sock_buf, "/tmp/hangar-ga-{s}.sock", .{name_buf[0..name_len]}) catch return "{\"ips\":\"\"}";
     const stream = usock.UnixStream.connect(sock) catch return "{\"ips\":\"\"}";
     defer stream.close();
     // Bound the read so a missing/unresponsive agent can't pin the thread.
@@ -95,12 +95,12 @@ pub fn query(req: []const u8, out: []u8) []const u8 {
         const n = stream.read(resp[total..]) catch break;
         if (n == 0) break;
         total += n;
-        if (std.mem.indexOfScalar(u8, resp[0..total], '\n') != null) break;
+        if (std.mem.findScalar(u8, resp[0..total], '\n') != null) break;
     }
     if (total == 0) return "{\"ips\":\"\"}";
     var ip_buf: [512]u8 = undefined;
     const ips = parseIpv4s(resp[0..total], &ip_buf);
-    return std.fmt.bufPrint(out, "{{\"ips\":\"{s}\"}}", .{ips}) catch "{\"ips\":\"\"}";
+    return std.mem.print(out, "{{\"ips\":\"{s}\"}}", .{ips}) catch "{\"ips\":\"\"}";
 }
 
 // ── Tests ───────────────────────────────────────────────────────────

@@ -1,12 +1,16 @@
 .{
     .name = .hangar,
-    .version = "0.6.0",
+    .version = "0.7.0",
     .fingerprint = 0xa5bb650a74c7a7e7,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zig_webui = .{
-            .url = "https://github.com/webui-dev/zig-webui/archive/c2fc94e23f8cf1b63a11b4d9aebdd530b10dfe67.tar.gz",
-            .hash = "zig_webui-2.5.0-beta.4-M4z7zYaiAQCoeY3mDtQkPz_CC_fsFhV9aZol8UY29jPF",
+            .url = "git+https://github.com/webui-dev/zig-webui?ref=main#a83d91f9eab286876fe4c8e1f38f6f98ac6c3309",
+            .hash = "zig_webui-2.5.1-M4z7zfDUAQCtfZ0hADT4y1V29ZRQviJyjOXdFF_NJZZa",
+        },
+        .translate_c = .{
+            .url = "git+https://codeberg.org/ziglang/translate-c?ref=zig-0.17.x#cfac21f3199b2b02ce3fd7db652aa456421fe4ab",
+            .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
         },
     },
     .paths = .{

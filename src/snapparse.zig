@@ -14,9 +14,9 @@ pub const SNAP_DATE_CAP = 20; // "YYYY-MM-DD HH:MM:SS" = 19 bytes
 /// A date is stored only when the row carries a recognizable DATE+TIME pair.
 pub const SnapNodes = struct {
     names: [MAX_SNAP_NODES][SNAP_NAME_CAP]u8 = undefined,
-    name_len: [MAX_SNAP_NODES]u8 = [_]u8{0} ** MAX_SNAP_NODES,
+    name_len: [MAX_SNAP_NODES]u8 = @splat(0),
     dates: [MAX_SNAP_NODES][SNAP_DATE_CAP]u8 = undefined,
-    date_len: [MAX_SNAP_NODES]u8 = [_]u8{0} ** MAX_SNAP_NODES,
+    date_len: [MAX_SNAP_NODES]u8 = @splat(0),
     count: usize = 0,
 
     pub fn nameSlice(self: *const SnapNodes, i: usize) []const u8 {
@@ -150,7 +150,7 @@ test "snapparse: caps at MAX_SNAP_NODES" {
     var w: usize = 0;
     var i: usize = 0;
     while (i < MAX_SNAP_NODES + 10) : (i += 1) {
-        const line = std.fmt.bufPrint(buf[w..], "{d} tag{d} 0 B\n", .{ i + 1, i }) catch break;
+        const line = std.mem.print(buf[w..], "{d} tag{d} 0 B\n", .{ i + 1, i }) catch break;
         w += line.len;
     }
     try t.expectEqual(MAX_SNAP_NODES, parse(buf[0..w]).count);
@@ -221,8 +221,8 @@ test "snapparse: row with only an ID and no tag returns empty" {
 
 test "snapparse: Max name length exactly at cap" {
     var buf: [128]u8 = undefined;
-    const name = "A" ** (SNAP_NAME_CAP + 10);
-    const line = try std.fmt.bufPrint(&buf, "1 {s} 0 B\n", .{name});
+    const name = &@as([SNAP_NAME_CAP + 10:0]u8, @splat('A'));
+    const line = try std.mem.print(&buf, "1 {s} 0 B\n", .{name});
     const n = parse(line);
     try t.expectEqual(@as(usize, 1), n.count);
     try t.expect(n.nameSlice(0).len <= SNAP_NAME_CAP - 1);

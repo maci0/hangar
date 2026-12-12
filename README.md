@@ -43,7 +43,7 @@ The web UI is embedded in that binary (`zig build` bundles it with Bun), so
 
 ## Prerequisites
 
-- **Zig 0.16.0** (the build pins backend/linker flags for this version).
+- **Zig 0.17.1** (the build pins backend/linker flags for this version).
 - **libvncclient development headers and library**, including `rfb/rfbclient.h`,
   plus **pkg-config** and the platform C development toolchain.
 - **Bun 1.4.0** and **ShellCheck** for the CI lint checks. Bun is also used for e2e tests.
@@ -56,12 +56,12 @@ The web UI is embedded in that binary (`zig build` bundles it with Bun), so
 
 ### Contributor setup (Ubuntu 24.04)
 
-With Zig 0.16.0 and Bun 1.4.0 on `PATH`, install the build/check dependencies
+With Zig 0.17.1 and Bun 1.4.0 on `PATH`, install the build/check dependencies
 (the VNC package provides both the client headers and library):
 
 ```bash
 sudo apt-get update
-sudo apt-get install --no-install-recommends -y build-essential libvncserver-dev pkg-config shellcheck
+sudo apt-get install --no-install-recommends -y build-essential libvncserver-dev pkg-config shellcheck yamllint
 ```
 
 From the clone's root, run the same build, format, lint, and unit/fuzz gates as CI:
@@ -171,9 +171,23 @@ lifecycle already goes through a dispatch table (`src/hv/`).
 
 ## Release notes and upgrades
 
-`v0.6.0` is the latest tagged release. `build.zig.zon` and the private
-frontend-test `package.json` declare `0.6.0`. There is no stated compatibility
+`v0.7.0` is the latest tagged release. `build.zig.zon` and the private
+frontend-test `package.json` declare `0.7.0`. There is no stated compatibility
 or deprecation policy.
+
+### v0.7.0 (2026-12-12)
+
+#### Changed
+
+- Source builds require Zig 0.17.1. Install that exact version before rebuilding.
+  The build generates libvncclient bindings using the pinned Zig translate-c
+  package and uses the Zig 0.17-compatible WebUI dependencies.
+- Updated the application logos and program icons.
+
+#### Licensing
+
+- Hangar’s original code is licensed under GPL-3.0-or-later. See `LICENSE` and
+  `THIRD-PARTY-NOTICES.md` for the project and dependency terms.
 
 ### v0.6.0 (2026-10-15)
 

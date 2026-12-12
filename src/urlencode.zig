@@ -318,14 +318,14 @@ test "urlDecode: all printable ascii round-trip" {
 test "urlDecode: output bounded to buffer, no overflow on oversized input" {
     // Src far larger than the destination buffer must not write past `buf`.
     // Surround a small buffer with canaries and confirm they survive.
-    var guard_front: [8]u8 = [_]u8{0xAA} ** 8;
+    var guard_front: [8]u8 = @splat(0xAA);
     var buf: [8]u8 = undefined;
-    var guard_back: [8]u8 = [_]u8{0xBB} ** 8;
-    var input: [256]u8 = [_]u8{'a'} ** 256;
+    var guard_back: [8]u8 = @splat(0xBB);
+    var input: [256]u8 = @splat('a');
     const result = urlDecode(&buf, &input);
     try std.testing.expectEqual(@as(usize, 8), result.len);
-    try std.testing.expectEqualSlices(u8, &([_]u8{0xAA} ** 8), &guard_front);
-    try std.testing.expectEqualSlices(u8, &([_]u8{0xBB} ** 8), &guard_back);
+    try std.testing.expectEqualSlices(u8, &(@as([8]u8, @splat(0xAA))), &guard_front);
+    try std.testing.expectEqualSlices(u8, &(@as([8]u8, @splat(0xBB))), &guard_back);
 }
 
 test "fuzz: urlDecode never panics on random input" {
