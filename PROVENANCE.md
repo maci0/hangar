@@ -43,3 +43,11 @@ Zig 0.16.0 baseline with the same browser and isolation.
 The closest DOX contracts were updated in the root and `src/AGENTS.md`.
 The hypervisor, embedded web, UI source, and test contracts still apply to
 their existing scopes and verification workflows.
+
+## 2026-12-12: Hangar v0.7.0
+
+Prepared the next minor release after the published v0.6.0 on the canonical
+`maci0/hangar` repository. Synchronized the package metadata, executable
+versions, CLI assertions, and README release notes. CI dependency setup uses
+the runner's signed Ubuntu feeds after an unrelated Microsoft feed returned
+HTTP 403. The existing build and verification gates apply to the release.
