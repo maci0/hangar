@@ -55,6 +55,7 @@ configuration cannot change the blocking rule set. `lint-yaml` passes `-c` for
 the same reason and runs `yamllint --no-warnings`, so every rule in `.yamllint`
 blocks. Both tools are installed in CI from apt: a version the checked-in
 configs do not parse must fail loudly, not pass quietly.
+Run `bun install --frozen-lockfile` before builds that bundle the web UI.
 CI installs system build dependencies from the Ubuntu runner's signed Ubuntu
 sources. The workflow excludes unrelated vendor package feeds on the runner.
 

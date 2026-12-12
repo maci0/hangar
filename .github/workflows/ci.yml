@@ -56,6 +56,8 @@ jobs:
           sudo apt-get "${ubuntu_sources[@]}" update
           sudo apt-get "${ubuntu_sources[@]}" install --no-install-recommends -y \
             libvncserver-dev pkg-config shellcheck yamllint
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
       - name: Build
         run: zig build
       - name: Static analysis (zig fmt + shellcheck + yamllint + oxlint + tsc + bun test)
@@ -63,7 +65,6 @@ jobs:
           zig build fmt-check
           zig build lint-shell
           zig build lint-yaml
-          bun install --frozen-lockfile
           bun run lint
           bun run typecheck
           bun run test

@@ -67,11 +67,12 @@ sudo apt-get install --no-install-recommends -y build-essential libvncserver-dev
 From the clone's root, run the same build, format, lint, and unit/fuzz gates as CI:
 
 ```bash
+bun install --frozen-lockfile
 zig build check
 ```
 
-These checks do not require `bun install` or Chromium. The first Zig build fetches
-its pinned dependencies. Build output goes to `zig-out/bin/`; no global install
+Chromium is only required for browser tests. The first Zig build fetches its
+pinned dependencies. Build output goes to `zig-out/bin/`; no global install
 is needed. Install QEMU separately before creating or powering on VMs.
 
 ## Build / Run / Test
